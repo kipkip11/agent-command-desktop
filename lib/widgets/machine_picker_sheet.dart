@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import '../services/agent_gateway_client.dart';
 import '../services/agent_state.dart';
 import 'desktop_pairing_dialog.dart';
+import 'fleet_clusters_sheet.dart';
 import 'rename_host_sheet.dart';
 import 't3_theme.dart';
 
@@ -124,6 +125,14 @@ Future<void> showMachinePickerSheet(
                       style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
                     ),
                   ),
+                  TextButton.icon(
+                    onPressed: () {
+                      Navigator.of(sheetCtx).pop();
+                      showFleetClustersSheet(context, state: state);
+                    },
+                    icon: const Icon(CupertinoIcons.link, size: 15),
+                    label: const Text('Cụm máy'),
+                  ),
                   TextButton(
                     onPressed: () => Navigator.of(sheetCtx).pop(),
                     child: const Text('Đóng'),
@@ -142,6 +151,7 @@ Future<void> showMachinePickerSheet(
                           final h = state.hosts[idx];
                           final isActive = h.id == state.activeHostId;
                           final origName = state.originalNameForHost(h);
+                          final fleetM = state.fleetMachineForHost(h);
                           final subtitle = origName.isNotEmpty &&
                                   origName.toLowerCase() != h.name.toLowerCase()
                               ? '$origName · ${h.url}'
@@ -169,12 +179,24 @@ Future<void> showMachinePickerSheet(
                                   size: 18,
                                 ),
                               ),
-                              title: Text(
-                                h.osLabel.isNotEmpty ? '${h.name} (${h.osLabel})' : h.name,
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w600,
-                                  color: T3Colors.ink(ctx),
-                                ),
+                              title: Wrap(
+                                spacing: 6,
+                                runSpacing: 4,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  Text(
+                                    h.osLabel.isNotEmpty ? '${h.name} (${h.osLabel})' : h.name,
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w600,
+                                      color: T3Colors.ink(ctx),
+                                    ),
+                                  ),
+                                  if (fleetM != null)
+                                    MachineCollabBadge(
+                                      collabMode: fleetM.collabMode,
+                                      clusterNames: fleetM.clusterNames,
+                                    ),
+                                ],
                               ),
                               subtitle: Text(
                                 subtitle,

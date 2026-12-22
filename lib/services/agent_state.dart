@@ -79,6 +79,8 @@ class AgentState extends ChangeNotifier {
   List<AgentSessionSummary> _sessions = [];
   List<AgentRelayMachine> _relayMachines = [];
   Map<String, String> _relayAliases = {};
+  AgentFleetOverview? _fleetOverview;
+  bool _isLoadingFleet = false;
   AgentHostInfo? _activeHostInfo;
   final Map<AgentEngineId, AgentEngineQuota> _quotasByEngine = {};
   bool _isRefreshingQuota = false;
@@ -2493,6 +2495,8 @@ class AgentState extends ChangeNotifier {
               }
             } else if (type == 'sync.updated' && data is Map<String, dynamic>) {
               _handleRemoteSyncBroadcast(data);
+            } else if (type == 'fleet.updated') {
+              unawaited(refreshFleetOverview(silent: true));
             } else if (type == 'approval.request' && data is Map<String, dynamic>) {
               final apr = AgentPendingApproval.fromJson(data);
               if (apr.requestId.isNotEmpty) {
@@ -2555,6 +2559,8 @@ class AgentState extends ChangeNotifier {
                   .toList();
               _applyRelayMachines(parsed);
               notifyListeners();
+            } else if (type == 'fleet.updated') {
+              unawaited(refreshFleetOverview(silent: true));
             }
           } catch (_) {}
         },
@@ -3076,6 +3082,8 @@ class AgentState extends ChangeNotifier {
               notifyListeners();
             } else if (type == 'sync.updated' && data is Map<String, dynamic>) {
               _handleRemoteSyncBroadcast(data);
+            } else if (type == 'fleet.updated') {
+              unawaited(refreshFleetOverview(silent: true));
             }
           } catch (_) {}
         },
@@ -3142,6 +3150,110 @@ class AgentState extends ChangeNotifier {
         await openSession(session);
       }
     } catch (_) {}
+  }
+
+  // --- Fleet Collaboration Policies & Clusters ---
+
+  AgentFleetOverview? get fleetOverview => _fleetOverview;
+  bool get isLoadingFleet => _isLoadingFleet;
+
+  AgentRelayMachine? fleetMachineForHost(AgentHostProfile host) {
+    final ov = _fleetOverview;
+    if (host.id == 'host_hub' || host.id == 'host_default') {
+      if (ov != null) {
+        final hubM = ov.machines.where((m) => m.isHub || m.machineId == 'hub').firstOrNull;
+        if (hubM != null) return hubM;
+      }
+      return null;
+    }
+    final mid = host.id.startsWith('relay_') ? host.id.substring(6) : '';
+    if (mid.isNotEmpty) {
+      if (ov != null) {
+        final found = ov.machines.where((m) => m.machineId == mid).firstOrNull;
+        if (found != null) return found;
+      }
+      final fromRelay = _relayMachines.where((m) => m.machineId == mid).firstOrNull;
+      if (fromRelay != null) return fromRelay;
+    }
+    return null;
+  }
+
+  Future<void> refreshFleetOverview({bool silent = false}) async {
+    if (_disposed || _token.isEmpty) return;
+    if (!silent) {
+      _isLoadingFleet = true;
+      notifyListeners();
+    }
+    try {
+      final overview = await _client.fetchFleetOverview();
+      if (_disposed) return;
+      _fleetOverview = overview;
+      final spokes = overview.machines.where((m) => !m.isHub && m.machineId != 'hub').toList();
+      if (spokes.isNotEmpty) {
+        _applyRelayMachines(spokes);
+      }
+    } catch (_) {
+      // Hub < v2.0 or offline: fail silently without breaking existing flows.
+    } finally {
+      if (!_disposed) {
+        _isLoadingFleet = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  Future<void> updateMachineFleetPolicy(
+    String machineId, {
+    String? collabMode,
+    bool? allowIncoming,
+    bool? allowOutgoing,
+    List<String>? peerMachineIds,
+    String? notes,
+  }) async {
+    await _client.updateMachineFleetPolicy(
+      machineId,
+      collabMode: collabMode,
+      allowIncoming: allowIncoming,
+      allowOutgoing: allowOutgoing,
+      peerMachineIds: peerMachineIds,
+      notes: notes,
+    );
+    await refreshFleetOverview(silent: true);
+  }
+
+  Future<AgentMachineCluster> createFleetCluster({
+    required String name,
+    String description = '',
+    required List<String> memberMachineIds,
+  }) async {
+    final created = await _client.createFleetCluster(
+      name: name,
+      description: description,
+      memberMachineIds: memberMachineIds,
+    );
+    await refreshFleetOverview(silent: true);
+    return created;
+  }
+
+  Future<AgentMachineCluster> updateFleetCluster(
+    String clusterId, {
+    String? name,
+    String? description,
+    List<String>? memberMachineIds,
+  }) async {
+    final updated = await _client.updateFleetCluster(
+      clusterId,
+      name: name,
+      description: description,
+      memberMachineIds: memberMachineIds,
+    );
+    await refreshFleetOverview(silent: true);
+    return updated;
+  }
+
+  Future<void> deleteFleetCluster(String clusterId) async {
+    await _client.deleteFleetCluster(clusterId);
+    await refreshFleetOverview(silent: true);
   }
 
   Future<void> syncOnResume() async {

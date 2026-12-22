@@ -1075,6 +1075,96 @@ class AgentGatewayClient {
     return data['allow_self_register'] != false;
   }
 
+  // --- Fleet Collaboration Policies & Clusters ---
+
+  Future<AgentFleetOverview> fetchFleetOverview() async {
+    final resp = await _http
+        .get(_buildHubUri('/v1/fleet/overview'), headers: _headers())
+        .timeout(const Duration(seconds: 15));
+    return AgentFleetOverview.fromJson(_decodeResponse(resp));
+  }
+
+  Future<void> updateMachineFleetPolicy(
+    String machineId, {
+    String? collabMode,
+    bool? allowIncoming,
+    bool? allowOutgoing,
+    List<String>? peerMachineIds,
+    String? notes,
+  }) async {
+    final payload = <String, dynamic>{
+      if (collabMode != null) 'collab_mode': collabMode,
+      if (allowIncoming != null) 'allow_incoming': allowIncoming,
+      if (allowOutgoing != null) 'allow_outgoing': allowOutgoing,
+      if (peerMachineIds != null) 'peer_machine_ids': peerMachineIds,
+      if (notes != null) 'notes': notes,
+    };
+    final resp = await _http
+        .put(
+          _buildHubUri('/v1/fleet/machines/${Uri.encodeComponent(machineId)}/policy'),
+          headers: _headers(jsonBody: true),
+          body: jsonEncode(payload),
+        )
+        .timeout(const Duration(seconds: 15));
+    _decodeResponse(resp);
+  }
+
+  Future<AgentMachineCluster> createFleetCluster({
+    required String name,
+    String description = '',
+    required List<String> memberMachineIds,
+  }) async {
+    final resp = await _http
+        .post(
+          _buildHubUri('/v1/fleet/clusters'),
+          headers: _headers(jsonBody: true),
+          body: jsonEncode({
+            'name': name.trim(),
+            'description': description.trim(),
+            'member_machine_ids': memberMachineIds,
+          }),
+        )
+        .timeout(const Duration(seconds: 15));
+    final data = _decodeResponse(resp);
+    return AgentMachineCluster.fromJson(
+      (data['cluster'] as Map?)?.cast<String, dynamic>() ?? const {},
+    );
+  }
+
+  Future<AgentMachineCluster> updateFleetCluster(
+    String clusterId, {
+    String? name,
+    String? description,
+    List<String>? memberMachineIds,
+  }) async {
+    final payload = <String, dynamic>{
+      if (name != null) 'name': name.trim(),
+      if (description != null) 'description': description.trim(),
+      if (memberMachineIds != null) 'member_machine_ids': memberMachineIds,
+    };
+    final resp = await _http
+        .put(
+          _buildHubUri('/v1/fleet/clusters/${Uri.encodeComponent(clusterId)}'),
+          headers: _headers(jsonBody: true),
+          body: jsonEncode(payload),
+        )
+        .timeout(const Duration(seconds: 15));
+    final data = _decodeResponse(resp);
+    return AgentMachineCluster.fromJson(
+      (data['cluster'] as Map?)?.cast<String, dynamic>() ?? const {},
+    );
+  }
+
+  Future<void> deleteFleetCluster(String clusterId) async {
+    final resp = await _http
+        .delete(
+          _buildHubUri('/v1/fleet/clusters/${Uri.encodeComponent(clusterId)}'),
+          headers: _headers(),
+        )
+        .timeout(const Duration(seconds: 15));
+    _decodeResponse(resp);
+  }
+
   void dispose() {
     _http.close();
   }

@@ -917,6 +917,14 @@ class AgentRelayMachine {
     this.ownerUserId = '',
     this.ownerUsername = '',
     this.lastSeenAt,
+    this.isHub = false,
+    this.collabMode = 'mesh',
+    this.allowIncoming = true,
+    this.allowOutgoing = true,
+    this.clusterIds = const [],
+    this.clusterNames = const [],
+    this.peerMachineIds = const [],
+    this.notes = '',
   });
 
   final String machineId;
@@ -930,12 +938,26 @@ class AgentRelayMachine {
   final String ownerUserId;
   final String ownerUsername;
   final String? lastSeenAt;
+  final bool isHub;
+  final String collabMode; // 'standalone' | 'group' | 'mesh'
+  final bool allowIncoming;
+  final bool allowOutgoing;
+  final List<String> clusterIds;
+  final List<String> clusterNames;
+  final List<String> peerMachineIds;
+  final String notes;
 
   String get fallbackName {
     if (originalName.isNotEmpty) return originalName;
     if (hostname.isNotEmpty) return hostname;
     return machineId;
   }
+
+  String get collabModeLabel => switch (collabMode) {
+        'standalone' => 'Độc lập',
+        'group' => clusterNames.isNotEmpty ? 'Cụm: ${clusterNames.first}' : 'Theo cụm',
+        _ => 'Toàn bộ',
+      };
 
   AgentRelayMachine copyWith({
     String? name,
@@ -945,6 +967,14 @@ class AgentRelayMachine {
     String? ownerUserId,
     String? ownerUsername,
     String? lastSeenAt,
+    bool? isHub,
+    String? collabMode,
+    bool? allowIncoming,
+    bool? allowOutgoing,
+    List<String>? clusterIds,
+    List<String>? clusterNames,
+    List<String>? peerMachineIds,
+    String? notes,
   }) {
     return AgentRelayMachine(
       machineId: machineId,
@@ -958,6 +988,14 @@ class AgentRelayMachine {
       ownerUserId: ownerUserId ?? this.ownerUserId,
       ownerUsername: ownerUsername ?? this.ownerUsername,
       lastSeenAt: lastSeenAt ?? this.lastSeenAt,
+      isHub: isHub ?? this.isHub,
+      collabMode: collabMode ?? this.collabMode,
+      allowIncoming: allowIncoming ?? this.allowIncoming,
+      allowOutgoing: allowOutgoing ?? this.allowOutgoing,
+      clusterIds: clusterIds ?? this.clusterIds,
+      clusterNames: clusterNames ?? this.clusterNames,
+      peerMachineIds: peerMachineIds ?? this.peerMachineIds,
+      notes: notes ?? this.notes,
     );
   }
 
@@ -976,6 +1014,23 @@ class AgentRelayMachine {
       ownerUserId: (json['owner_user_id'] ?? '').toString(),
       ownerUsername: (json['owner_username'] ?? '').toString(),
       lastSeenAt: json['last_seen_at']?.toString(),
+      isHub: json['is_hub'] == true,
+      collabMode: (json['collab_mode'] ?? 'mesh').toString(),
+      allowIncoming: json['allow_incoming'] != false,
+      allowOutgoing: json['allow_outgoing'] != false,
+      clusterIds: ((json['cluster_ids'] as List?) ?? const [])
+          .map((e) => e.toString())
+          .where((e) => e.isNotEmpty)
+          .toList(),
+      clusterNames: ((json['cluster_names'] as List?) ?? const [])
+          .map((e) => e.toString())
+          .where((e) => e.isNotEmpty)
+          .toList(),
+      peerMachineIds: ((json['peer_machine_ids'] as List?) ?? const [])
+          .map((e) => e.toString())
+          .where((e) => e.isNotEmpty)
+          .toList(),
+      notes: (json['notes'] ?? '').toString(),
     );
   }
 }
@@ -1126,6 +1181,107 @@ class AgentAuthSessionResult {
           .whereType<Map<String, dynamic>>()
           .map(AgentRelayMachine.fromJson)
           .where((m) => m.machineId.isNotEmpty)
+          .toList(),
+    );
+  }
+}
+
+class AgentMachineCluster {
+  const AgentMachineCluster({
+    required this.clusterId,
+    required this.name,
+    this.description = '',
+    this.ownerUserId = '__master__',
+    this.memberMachineIds = const [],
+    this.updatedAt = '',
+  });
+
+  final String clusterId;
+  final String name;
+  final String description;
+  final String ownerUserId;
+  final List<String> memberMachineIds;
+  final String updatedAt;
+
+  factory AgentMachineCluster.fromJson(Map<String, dynamic> json) {
+    return AgentMachineCluster(
+      clusterId: (json['cluster_id'] ?? '').toString(),
+      name: (json['name'] ?? '').toString(),
+      description: (json['description'] ?? '').toString(),
+      ownerUserId: (json['owner_user_id'] ?? '__master__').toString(),
+      memberMachineIds: ((json['member_machine_ids'] as List?) ?? const [])
+          .map((e) => e.toString())
+          .where((e) => e.isNotEmpty)
+          .toList(),
+      updatedAt: (json['updated_at'] ?? '').toString(),
+    );
+  }
+}
+
+class AgentDispatchLog {
+  const AgentDispatchLog({
+    required this.id,
+    required this.sourceMachineId,
+    required this.targetMachineId,
+    required this.action,
+    required this.summary,
+    required this.status,
+    required this.elapsedMs,
+    required this.createdAt,
+  });
+
+  final int id;
+  final String sourceMachineId;
+  final String targetMachineId;
+  final String action;
+  final String summary;
+  final String status;
+  final int elapsedMs;
+  final String createdAt;
+
+  factory AgentDispatchLog.fromJson(Map<String, dynamic> json) {
+    return AgentDispatchLog(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      sourceMachineId: (json['source_machine_id'] ?? '').toString(),
+      targetMachineId: (json['target_machine_id'] ?? '').toString(),
+      action: (json['action'] ?? '').toString(),
+      summary: (json['summary'] ?? '').toString(),
+      status: (json['status'] ?? 'ok').toString(),
+      elapsedMs: (json['elapsed_ms'] as num?)?.toInt() ?? 0,
+      createdAt: (json['created_at'] ?? '').toString(),
+    );
+  }
+}
+
+class AgentFleetOverview {
+  const AgentFleetOverview({
+    this.machines = const [],
+    this.clusters = const [],
+    this.logs = const [],
+  });
+
+  final List<AgentRelayMachine> machines;
+  final List<AgentMachineCluster> clusters;
+  final List<AgentDispatchLog> logs;
+
+  factory AgentFleetOverview.fromJson(Map<String, dynamic> json) {
+    final rawMachines = (json['machines'] as List?) ?? const [];
+    final rawClusters = (json['clusters'] as List?) ?? const [];
+    final rawLogs = (json['logs'] as List?) ?? const [];
+    return AgentFleetOverview(
+      machines: rawMachines
+          .whereType<Map<String, dynamic>>()
+          .map(AgentRelayMachine.fromJson)
+          .where((m) => m.machineId.isNotEmpty)
+          .toList(),
+      clusters: rawClusters
+          .whereType<Map<String, dynamic>>()
+          .map(AgentMachineCluster.fromJson)
+          .where((c) => c.clusterId.isNotEmpty)
+          .toList(),
+      logs: rawLogs
+          .whereType<Map<String, dynamic>>()
+          .map(AgentDispatchLog.fromJson)
           .toList(),
     );
   }

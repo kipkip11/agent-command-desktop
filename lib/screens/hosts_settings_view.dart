@@ -10,6 +10,7 @@ import '../services/agent_state.dart';
 import '../widgets/account_auth_sheet.dart';
 import '../widgets/antigravity_accounts_sheet.dart';
 import '../widgets/desktop_pairing_dialog.dart';
+import '../widgets/fleet_clusters_sheet.dart';
 import '../widgets/host_setup_sheet.dart';
 import '../widgets/machine_picker_sheet.dart';
 import '../widgets/model_quota_sheet.dart';
@@ -333,6 +334,16 @@ class _HostsSettingsViewState extends State<HostsSettingsView> {
                           spacing: 10,
                           runSpacing: 10,
                           children: [
+                            FilledButton.tonalIcon(
+                              onPressed: st.isConnected
+                                  ? () => showFleetClustersSheet(
+                                        context,
+                                        state: st,
+                                      )
+                                  : null,
+                              icon: const Icon(CupertinoIcons.link, size: 16),
+                              label: const Text('Cụm máy & Kết hợp (Độc lập / Cụm / Toàn bộ)'),
+                            ),
                             FilledButton.tonalIcon(
                               onPressed: st.isConnected
                                   ? () => showAntigravityAccountsSheet(
