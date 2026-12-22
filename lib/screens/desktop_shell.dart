@@ -10,12 +10,14 @@ import '../core/desktop_notifications.dart';
 import '../core/desktop_preferences.dart';
 import '../models/agent_models.dart';
 import '../services/agent_state.dart';
+import '../services/desktop_update_service.dart';
 import '../widgets/account_auth_sheet.dart';
 import '../widgets/antigravity_accounts_sheet.dart';
 import '../widgets/desktop_command_palette.dart';
 import '../widgets/desktop_group_inspector_pane.dart';
 import '../widgets/desktop_inspector_pane.dart';
 import '../widgets/desktop_pairing_dialog.dart';
+import '../widgets/desktop_update_banner.dart';
 import '../widgets/fleet_clusters_sheet.dart';
 import '../widgets/machine_picker_sheet.dart';
 import '../widgets/model_quota_sheet.dart';
@@ -74,6 +76,7 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
   final TextEditingController _searchCtrl = TextEditingController();
   final FocusNode _searchFocus = FocusNode();
   final Set<String> _collapsedProjects = <String>{};
+  late final DesktopUpdateService _updateService;
 
   StreamSubscription<DesktopNotice>? _noticeSub;
   DesktopNotice? _activeNotice;
@@ -88,6 +91,7 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _noticeSub = DesktopNotificationService.instance.notices.listen(_onNotice);
+    _updateService = DesktopUpdateService(widget.state)..start();
   }
 
   @override
@@ -102,6 +106,7 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
     WidgetsBinding.instance.removeObserver(this);
     _noticeSub?.cancel();
     _noticeTimer?.cancel();
+    _updateService.dispose();
     _searchCtrl.dispose();
     _searchFocus.dispose();
     super.dispose();
@@ -376,7 +381,15 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                 context,
                 state: st,
                 accent: T3Colors.accent(context),
+                onOpenGroupWorkspace: () => unawaited(_openGroupWorkspace()),
+                onOpenSettings: () =>
+                    setState(() => _section = _DesktopNavSection.settings),
               ),
+            ),
+            PlatformMenuItem(
+              label: 'Kiểm tra cập nhật phần mềm…',
+              onSelected: () =>
+                  unawaited(_updateService.checkForUpdates(force: true)),
             ),
             PlatformMenuItem(
               label: 'Tài khoản Antigravity…',
@@ -449,7 +462,7 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
     };
 
     return ListenableBuilder(
-      listenable: Listenable.merge([st, prefs]),
+      listenable: Listenable.merge([st, prefs, _updateService]),
       builder: (context, _) {
         final accent = T3Colors.accent(context);
         final flatItems = st.flatFilteredSessions(query: _query);
@@ -581,6 +594,7 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                                 _DesktopNavSection.settings => HostsSettingsView(
                                     state: st,
                                     prefs: prefs,
+                                    updateService: _updateService,
                                     onBackToThreads: () => setState(
                                       () => _section =
                                           _DesktopNavSection.threads,
@@ -685,6 +699,14 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                                     ),
                           ],
                         ),
+                        if (_updateService.showBanner)
+                          Positioned(
+                            right: 18,
+                            bottom: 18,
+                            child: DesktopUpdateBanner(
+                              updateService: _updateService,
+                            ),
+                          ),
                         if (_activeNotice != null)
                           Positioned(
                             top: isMac ? 38 : 14,
@@ -1164,6 +1186,10 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                       context,
                       state: st,
                       accent: accent,
+                      onOpenGroupWorkspace: () =>
+                          unawaited(_openGroupWorkspace()),
+                      onOpenSettings: () =>
+                          setState(() => _section = _DesktopNavSection.settings),
                     ),
                   ),
                 ),

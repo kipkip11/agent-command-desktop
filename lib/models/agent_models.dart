@@ -955,7 +955,7 @@ class AgentRelayMachine {
 
   String get collabModeLabel => switch (collabMode) {
         'standalone' => 'Độc lập',
-        'group' => clusterNames.isNotEmpty ? 'Cụm: ${clusterNames.first}' : 'Theo cụm',
+        'group' => clusterNames.isNotEmpty ? 'Nhóm: ${clusterNames.first}' : 'Theo nhóm',
         _ => 'Toàn bộ',
       };
 

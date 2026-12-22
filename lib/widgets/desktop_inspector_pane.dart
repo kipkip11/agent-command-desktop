@@ -256,6 +256,8 @@ class DesktopInspectorPane extends StatelessWidget {
                                 context,
                                 state: state,
                                 accent: accent,
+                                onOpenGroupWorkspace: onOpenGroupWorkspace,
+                                onOpenSettings: onOpenSettings,
                               ),
                             ),
                           ),

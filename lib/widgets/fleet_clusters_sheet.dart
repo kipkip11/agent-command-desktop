@@ -32,8 +32,8 @@ class MachineCollabBadge extends StatelessWidget {
           T3Colors.elevated(context),
         ),
       'group' => (
-          CupertinoIcons.link,
-          clusterNames.isNotEmpty ? 'Cụm: ${clusterNames.first}' : 'Theo cụm',
+          CupertinoIcons.person_3_fill,
+          clusterNames.isNotEmpty ? 'Nhóm: ${clusterNames.first}' : 'Theo nhóm',
           T3Colors.accent(context),
           T3Colors.accent(context).withValues(alpha: 0.12),
         ),
@@ -419,7 +419,7 @@ class _FleetClustersSheetState extends State<FleetClustersSheet> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Cụm máy & Chế độ kết hợp',
+                            'Quyền phối hợp & Nhật ký (Fleet)',
                             style: TextStyle(
                               fontSize: 18,
                               fontWeight: FontWeight.w800,
@@ -635,7 +635,7 @@ class _FleetClustersSheetState extends State<FleetClustersSheet> {
               if (m.collabMode == 'group' && m.clusterNames.isEmpty) ...[
                 const SizedBox(height: 8),
                 Text(
-                  '⚠️ Máy đang ở chế độ "Theo cụm" nhưng chưa thuộc cụm nào — hãy chuyển sang tab Cụm để ghép máy.',
+                  '⚠️ Máy đang ở chế độ "Theo nhóm" nhưng chưa thuộc Nhóm AI nào — hãy mở mục Nhóm AI để thêm máy.',
                   style: TextStyle(
                     fontSize: 12,
                     color: T3Colors.amberOf(ctx),

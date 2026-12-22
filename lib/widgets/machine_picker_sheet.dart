@@ -100,6 +100,8 @@ Future<void> showMachinePickerSheet(
   BuildContext context, {
   required AgentState state,
   required Color accent,
+  VoidCallback? onOpenGroupWorkspace,
+  VoidCallback? onOpenSettings,
 }) async {
   await showModalBottomSheet<void>(
     context: context,
@@ -128,18 +130,14 @@ Future<void> showMachinePickerSheet(
                   TextButton.icon(
                     onPressed: () {
                       Navigator.of(sheetCtx).pop();
-                      showGroupWarRoomSheet(context, state: state);
+                      if (onOpenGroupWorkspace != null) {
+                        onOpenGroupWorkspace();
+                      } else {
+                        showGroupWarRoomSheet(context, state: state);
+                      }
                     },
                     icon: const Icon(CupertinoIcons.person_3_fill, size: 15),
                     label: const Text('Nhóm AI'),
-                  ),
-                  TextButton.icon(
-                    onPressed: () {
-                      Navigator.of(sheetCtx).pop();
-                      showFleetClustersSheet(context, state: state);
-                    },
-                    icon: const Icon(CupertinoIcons.link, size: 15),
-                    label: const Text('Cụm máy'),
                   ),
                   TextButton(
                     onPressed: () => Navigator.of(sheetCtx).pop(),
@@ -444,7 +442,11 @@ Future<void> showMachinePickerSheet(
                     ),
                     onPressed: () {
                       Navigator.of(sheetCtx).pop();
-                      state.setTabIndex(2);
+                      if (onOpenSettings != null) {
+                        onOpenSettings();
+                      } else {
+                        state.setTabIndex(2);
+                      }
                     },
                     icon: const Icon(CupertinoIcons.slider_horizontal_3, size: 17),
                     label: const Text('Quản lý'),

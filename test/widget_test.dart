@@ -6,6 +6,7 @@ import 'package:agent_command_desktop/core/local_gateway_discovery.dart';
 import 'package:agent_command_desktop/main.dart';
 import 'package:agent_command_desktop/models/agent_models.dart';
 import 'package:agent_command_desktop/services/agent_state.dart';
+import 'package:agent_command_desktop/services/desktop_update_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -62,6 +63,13 @@ HOST_DISPLAY_NAME="Mac mini Pro"
       expect(fromJson, isNotNull);
       expect(fromJson!.url, 'http://127.0.0.1:8765');
       expect(fromJson.token, 'local_tok');
+    });
+
+    test('DesktopUpdateService compares semver accurately', () {
+      expect(DesktopUpdateService.isNewerVersion('1.8.0', '1.7.0'), isTrue);
+      expect(DesktopUpdateService.isNewerVersion('v2.0.0+12', '1.9.9'), isTrue);
+      expect(DesktopUpdateService.isNewerVersion('1.7.0', '1.7.0'), isFalse);
+      expect(DesktopUpdateService.isNewerVersion('1.6.1', '1.7.0'), isFalse);
     });
   });
 

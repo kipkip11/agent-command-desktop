@@ -169,7 +169,7 @@ class _DesktopCommandPaletteDialogState
         title: prefs.inspectorVisible
             ? 'Ẩn Bảng ngữ cảnh (Inspector)'
             : 'Hiện Bảng ngữ cảnh (Inspector)',
-        subtitle: 'Đóng hoặc mở cột phải hiển thị Cụm máy, Git & Quota',
+        subtitle: 'Đóng hoặc mở cột phải hiển thị Máy chủ, Git & Quota',
         icon: CupertinoIcons.sidebar_right,
         shortcut: '${mod}I',
         onRun: () => unawaited(prefs.toggleInspector()),

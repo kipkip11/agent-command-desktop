@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import '../core/desktop_preferences.dart';
 import '../services/agent_gateway_client.dart';
 import '../services/agent_state.dart';
+import '../services/desktop_update_service.dart';
 import '../widgets/account_auth_sheet.dart';
 import '../widgets/antigravity_accounts_sheet.dart';
 import '../widgets/desktop_pairing_dialog.dart';
@@ -22,12 +23,14 @@ class HostsSettingsView extends StatefulWidget {
     super.key,
     required this.state,
     required this.prefs,
+    this.updateService,
     this.onBackToThreads,
     this.onOpenGroupWorkspace,
   });
 
   final AgentState state;
   final DesktopPreferences prefs;
+  final DesktopUpdateService? updateService;
   final VoidCallback? onBackToThreads;
   final VoidCallback? onOpenGroupWorkspace;
 
@@ -134,7 +137,11 @@ class _HostsSettingsViewState extends State<HostsSettingsView> {
     final isMac = Platform.isMacOS;
 
     return ListenableBuilder(
-      listenable: Listenable.merge([st, prefs]),
+      listenable: Listenable.merge([
+        st,
+        prefs,
+        if (widget.updateService != null) widget.updateService!,
+      ]),
       builder: (context, _) {
         if (_syncedHostId != st.activeHostId && !_saving) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -333,6 +340,117 @@ class _HostsSettingsViewState extends State<HostsSettingsView> {
                     ),
                   ),
                   const SizedBox(height: 16),
+
+                  // 1b. Software Version & Automatic Updates
+                  if (widget.updateService != null) ...[
+                    Builder(
+                      builder: (ctx) {
+                        final upd = widget.updateService!;
+                        final info = upd.availableUpdate;
+                        return _SectionCard(
+                          title: 'Phiên bản & Cập nhật tự động',
+                          subtitle:
+                              'Đang chạy Agent Command Desktop v$kDesktopAppVersion (${isMac ? "macOS" : "Windows"})${upd.latestGatewayVersion != null ? " · Gateway mới nhất: v${upd.latestGatewayVersion}" : ""}',
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (upd.isDownloading || upd.isInstalling) ...[
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(999),
+                                  child: LinearProgressIndicator(
+                                    value: upd.isInstalling
+                                        ? null
+                                        : upd.progress,
+                                    minHeight: 6,
+                                    color: accent,
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                Text(
+                                  upd.statusMessage ?? 'Đang cập nhật…',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    color: T3Colors.inkSecondary(ctx),
+                                  ),
+                                ),
+                              ] else ...[
+                                Wrap(
+                                  spacing: 10,
+                                  runSpacing: 10,
+                                  children: [
+                                    if (info != null)
+                                      FilledButton.icon(
+                                        style: FilledButton.styleFrom(
+                                          backgroundColor: accent,
+                                          foregroundColor:
+                                              T3Colors.onAccent(ctx),
+                                        ),
+                                        onPressed: () => unawaited(
+                                          upd.downloadAndInstallUpdate(),
+                                        ),
+                                        icon: const Icon(
+                                          CupertinoIcons.arrow_down_circle_fill,
+                                          size: 16,
+                                        ),
+                                        label: Text(
+                                          'Cập nhật lên v${info.version} (${info.sizeLabel})',
+                                        ),
+                                      ),
+                                    OutlinedButton.icon(
+                                      onPressed: upd.isChecking
+                                          ? null
+                                          : () => unawaited(
+                                                upd.checkForUpdates(
+                                                  force: true,
+                                                ),
+                                              ),
+                                      icon: upd.isChecking
+                                          ? const SizedBox(
+                                              width: 14,
+                                              height: 14,
+                                              child: CircularProgressIndicator(
+                                                strokeWidth: 2,
+                                              ),
+                                            )
+                                          : const Icon(
+                                              CupertinoIcons.refresh,
+                                              size: 15,
+                                            ),
+                                      label: const Text('Kiểm tra cập nhật'),
+                                    ),
+                                  ],
+                                ),
+                                if (upd.statusMessage != null) ...[
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    upd.statusMessage!,
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      color: info != null
+                                          ? accent
+                                          : T3Colors.greenOf(ctx),
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ],
+                                if (upd.errorMessage != null) ...[
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    upd.errorMessage!,
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      color: T3Colors.redOf(ctx),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                    const SizedBox(height: 16),
+                  ],
 
                   // 2. Quick Tools: Antigravity Accounts, Model Quotas, Approval Mode
                   _SectionCard(
