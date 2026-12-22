@@ -10,6 +10,7 @@ import '../core/desktop_notifications.dart';
 import '../core/desktop_preferences.dart';
 import '../models/agent_models.dart';
 import '../services/agent_state.dart';
+import '../widgets/account_auth_sheet.dart';
 import '../widgets/antigravity_accounts_sheet.dart';
 import '../widgets/desktop_pairing_dialog.dart';
 import '../widgets/machine_picker_sheet.dart';
@@ -272,6 +273,10 @@ class _AgentDesktopShellState extends State<AgentDesktopShell> {
         PlatformMenu(
           label: 'Agent',
           menus: [
+            PlatformMenuItem(
+              label: 'Tài khoản & Đồng bộ User…',
+              onSelected: () => showAccountAuthSheet(context, state: st),
+            ),
             PlatformMenuItem(
               label: 'Chọn máy (Hub Relay)…',
               onSelected: () => showMachinePickerSheet(
@@ -574,6 +579,60 @@ class _AgentDesktopShellState extends State<AgentDesktopShell> {
                   ),
                 ),
               ],
+            ),
+          ),
+
+          // Account & Cross-Device Sync pill
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(10),
+              onTap: () => showAccountAuthSheet(context, state: st),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                decoration: BoxDecoration(
+                  color: T3Colors.surface(context),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: T3Colors.border(context), width: 0.75),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      st.isUserLoggedIn
+                          ? CupertinoIcons.person_crop_circle_fill
+                          : CupertinoIcons.person_crop_circle,
+                      size: 17,
+                      color: st.isUserLoggedIn
+                          ? T3Colors.greenOf(context)
+                          : T3Colors.inkSecondary(context),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        st.isUserLoggedIn
+                            ? '${st.currentUser!.displayName} (@${st.currentUser!.username})'
+                            : 'Đăng nhập / Tạo User đồng bộ',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: T3Colors.ink(context),
+                        ),
+                      ),
+                    ),
+                    if (st.isAccountAdmin)
+                      Padding(
+                        padding: const EdgeInsets.only(left: 4),
+                        child: Icon(
+                          CupertinoIcons.shield_lefthalf_fill,
+                          size: 13,
+                          color: T3Colors.amberOf(context),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
             ),
           ),
 

@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import '../core/desktop_preferences.dart';
 import '../services/agent_gateway_client.dart';
 import '../services/agent_state.dart';
+import '../widgets/account_auth_sheet.dart';
 import '../widgets/antigravity_accounts_sheet.dart';
 import '../widgets/desktop_pairing_dialog.dart';
 import '../widgets/host_setup_sheet.dart';
@@ -184,6 +185,66 @@ class _HostsSettingsViewState extends State<HostsSettingsView> {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(24, 12, 24, 40),
                 children: [
+                  // 0. User Account & Cross-Device Sync
+                  _SectionCard(
+                    title: 'Tài khoản User & Đồng bộ đa thiết bị',
+                    subtitle: st.isUserLoggedIn
+                        ? 'Đang đăng nhập: ${st.currentUser!.displayName} (@${st.currentUser!.username}) · Tự đồng bộ iPhone, macOS & Windows'
+                        : 'Đăng nhập hoặc tạo tài khoản User để tự đồng bộ máy chủ & cài đặt giữa iPhone, macOS và Windows PC',
+                    child: Wrap(
+                      spacing: 10,
+                      runSpacing: 10,
+                      children: [
+                        FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: accent,
+                            foregroundColor: T3Colors.onAccent(context),
+                          ),
+                          onPressed: () =>
+                              showAccountAuthSheet(context, state: st),
+                          icon: Icon(
+                            st.isUserLoggedIn
+                                ? CupertinoIcons.person_crop_circle_fill
+                                : CupertinoIcons.person_add,
+                            size: 16,
+                          ),
+                          label: Text(
+                            st.isUserLoggedIn
+                                ? 'Hồ sơ @${st.currentUser!.username} & Thiết bị'
+                                : 'Đăng nhập / Tạo tài khoản',
+                          ),
+                        ),
+                        if (st.isAccountAdmin)
+                          FilledButton.tonalIcon(
+                            onPressed: () => showAccountAuthSheet(
+                              context,
+                              state: st,
+                              startInAdminTab: true,
+                            ),
+                            icon: const Icon(CupertinoIcons.person_2, size: 16),
+                            label: const Text('Quản lý User (Admin)'),
+                          ),
+                        if (st.isUserLoggedIn)
+                          OutlinedButton.icon(
+                            onPressed: st.isSyncingAccount
+                                ? null
+                                : () async {
+                                    await st.pushSyncProfile();
+                                    await st.syncAccountFromHub(
+                                      applyRemotePrefs: true,
+                                    );
+                                  },
+                            icon: const Icon(
+                              CupertinoIcons.cloud_download,
+                              size: 16,
+                            ),
+                            label: const Text('Đồng bộ ngay'),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+
                   // 1. Appearance & Desktop UX Preferences
                   _SectionCard(
                     title: 'Giao diện & Thao tác Desktop',
@@ -392,10 +453,12 @@ class _HostsSettingsViewState extends State<HostsSettingsView> {
                                     style: const TextStyle(fontWeight: FontWeight.w600),
                                   ),
                                   subtitle: Text(
-                                    '${m.os} · ${m.hostname}',
+                                    '${m.connected ? "Online" : "Offline"} · ${m.os} · ${m.hostname}${m.ownerUsername.isNotEmpty ? " · @${m.ownerUsername}" : ""}',
                                     style: TextStyle(
                                       fontSize: 12.5,
-                                      color: T3Colors.inkSecondary(context),
+                                      color: m.connected
+                                          ? T3Colors.inkSecondary(context)
+                                          : T3Colors.inkMuted(context),
                                     ),
                                   ),
                                   trailing: Row(

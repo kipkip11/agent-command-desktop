@@ -769,6 +769,299 @@ class AgentGatewayClient {
     return const {};
   }
 
+  // =========================================================================
+  // Multi-User Authentication, Cross-Device Sync & Admin User Management
+  // =========================================================================
+
+  Uri _buildHubUri(String path, {String? overrideHubUrl}) {
+    final root = overrideHubUrl != null && overrideHubUrl.trim().isNotEmpty
+        ? hubRootFromUrl(overrideHubUrl)
+        : hubRootFromUrl(_baseUrl);
+    if (root.isEmpty) {
+      throw const AgentGatewayException('Chưa cấu hình URL Hub.');
+    }
+    final parsed = Uri.tryParse('$root$path');
+    if (parsed == null || !parsed.hasScheme) {
+      throw const AgentGatewayException('URL Hub không hợp lệ.');
+    }
+    return parsed;
+  }
+
+  Future<AgentAuthStatus?> fetchAuthStatus({String? hubUrl}) async {
+    try {
+      final resp = await _http
+          .get(_buildHubUri('/v1/auth/status', overrideHubUrl: hubUrl))
+          .timeout(const Duration(seconds: 10));
+      if (resp.statusCode != 200) return null;
+      final data = jsonDecode(utf8.decode(resp.bodyBytes));
+      if (data is Map<String, dynamic>) {
+        return AgentAuthStatus.fromJson(data);
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<AgentAuthSessionResult> registerAccount({
+    required String hubUrl,
+    required String username,
+    required String password,
+    String displayName = '',
+    String deviceName = '',
+    String platform = 'desktop',
+  }) async {
+    try {
+      final resp = await _http
+          .post(
+            _buildHubUri('/v1/auth/register', overrideHubUrl: hubUrl),
+            headers: const {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'username': username.trim(),
+              'password': password,
+              'display_name': displayName.trim(),
+              'device_name': deviceName.trim(),
+              'platform': platform,
+            }),
+          )
+          .timeout(const Duration(seconds: 15));
+      final data = _decodeResponse(resp);
+      return AgentAuthSessionResult.fromJson(data);
+    } on SocketException catch (e) {
+      throw AgentGatewayException(_formatSocketError(e));
+    } on http.ClientException catch (e) {
+      throw AgentGatewayException(_formatClientError(e));
+    } on TimeoutException {
+      throw const AgentGatewayException('Kết nối tới Hub bị quá thời gian.');
+    }
+  }
+
+  Future<AgentAuthSessionResult> loginAccount({
+    required String hubUrl,
+    required String username,
+    required String password,
+    String deviceName = '',
+    String platform = 'desktop',
+  }) async {
+    try {
+      final resp = await _http
+          .post(
+            _buildHubUri('/v1/auth/login', overrideHubUrl: hubUrl),
+            headers: const {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'username': username.trim(),
+              'password': password,
+              'device_name': deviceName.trim(),
+              'platform': platform,
+            }),
+          )
+          .timeout(const Duration(seconds: 15));
+      final data = _decodeResponse(resp);
+      return AgentAuthSessionResult.fromJson(data);
+    } on SocketException catch (e) {
+      throw AgentGatewayException(_formatSocketError(e));
+    } on http.ClientException catch (e) {
+      throw AgentGatewayException(_formatClientError(e));
+    } on TimeoutException {
+      throw const AgentGatewayException('Kết nối tới Hub bị quá thời gian.');
+    }
+  }
+
+  Future<({
+    AgentUserAccount user,
+    bool allowSelfRegister,
+    AgentSyncProfile syncProfile,
+    List<AgentRelayMachine> machines,
+  })?> fetchAccountMe() async {
+    try {
+      final resp = await _http
+          .get(_buildHubUri('/v1/auth/me'), headers: _headers())
+          .timeout(const Duration(seconds: 10));
+      if (resp.statusCode != 200) return null;
+      final data = jsonDecode(utf8.decode(resp.bodyBytes));
+      if (data is! Map<String, dynamic> || data['ok'] != true) return null;
+      final rawMachines = (data['machines'] as List?) ?? const [];
+      return (
+        user: AgentUserAccount.fromJson(
+          (data['user'] as Map?)?.cast<String, dynamic>() ?? const {},
+        ),
+        allowSelfRegister: data['allow_self_register'] != false,
+        syncProfile: AgentSyncProfile.fromJson(
+          (data['sync_profile'] as Map?)?.cast<String, dynamic>() ?? const {},
+        ),
+        machines: rawMachines
+            .whereType<Map<String, dynamic>>()
+            .map(AgentRelayMachine.fromJson)
+            .where((m) => m.machineId.isNotEmpty)
+            .toList(),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> logoutAccount() async {
+    try {
+      await _http
+          .post(_buildHubUri('/v1/auth/logout'), headers: _headers())
+          .timeout(const Duration(seconds: 8));
+    } catch (_) {}
+  }
+
+  Future<void> changeAccountPassword({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    final resp = await _http
+        .post(
+          _buildHubUri('/v1/auth/change-password'),
+          headers: _headers(jsonBody: true),
+          body: jsonEncode({
+            'current_password': currentPassword,
+            'new_password': newPassword,
+          }),
+        )
+        .timeout(const Duration(seconds: 15));
+    _decodeResponse(resp);
+  }
+
+  Future<AgentSyncProfile?> saveSyncProfile(Map<String, dynamic> updates) async {
+    try {
+      final resp = await _http
+          .put(
+            _buildHubUri('/v1/sync/profile'),
+            headers: _headers(jsonBody: true),
+            body: jsonEncode(updates),
+          )
+          .timeout(const Duration(seconds: 10));
+      if (resp.statusCode < 200 || resp.statusCode >= 300) return null;
+      final data = jsonDecode(utf8.decode(resp.bodyBytes));
+      if (data is Map<String, dynamic> && data['sync_profile'] is Map) {
+        return AgentSyncProfile.fromJson(
+          (data['sync_profile'] as Map).cast<String, dynamic>(),
+        );
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<List<AgentRelayMachine>> deleteRelayMachine(String machineId) async {
+    final mid = machineId.trim();
+    final resp = await _http
+        .delete(
+          _buildHubUri('/v1/relay/machines/${Uri.encodeComponent(mid)}'),
+          headers: _headers(),
+        )
+        .timeout(const Duration(seconds: 15));
+    final data = _decodeResponse(resp);
+    final raw = (data['machines'] as List?) ?? const [];
+    return raw
+        .whereType<Map<String, dynamic>>()
+        .map(AgentRelayMachine.fromJson)
+        .where((m) => m.machineId.isNotEmpty)
+        .toList();
+  }
+
+  Future<({bool allowSelfRegister, List<AgentUserAccount> users})>
+      fetchAdminUsers() async {
+    final resp = await _http
+        .get(_buildHubUri('/v1/admin/users'), headers: _headers())
+        .timeout(const Duration(seconds: 12));
+    final data = _decodeResponse(resp);
+    final raw = (data['users'] as List?) ?? const [];
+    return (
+      allowSelfRegister: data['allow_self_register'] != false,
+      users: raw
+          .whereType<Map<String, dynamic>>()
+          .map(AgentUserAccount.fromJson)
+          .toList(),
+    );
+  }
+
+  Future<List<AgentUserAccount>> createAdminUser({
+    required String username,
+    required String password,
+    String displayName = '',
+    String role = 'user',
+  }) async {
+    final resp = await _http
+        .post(
+          _buildHubUri('/v1/admin/users'),
+          headers: _headers(jsonBody: true),
+          body: jsonEncode({
+            'username': username.trim(),
+            'password': password,
+            'display_name': displayName.trim(),
+            'role': role,
+          }),
+        )
+        .timeout(const Duration(seconds: 15));
+    final data = _decodeResponse(resp);
+    final raw = (data['users'] as List?) ?? const [];
+    return raw
+        .whereType<Map<String, dynamic>>()
+        .map(AgentUserAccount.fromJson)
+        .toList();
+  }
+
+  Future<List<AgentUserAccount>> updateAdminUser(
+    String userId, {
+    String? displayName,
+    String? role,
+    bool? isActive,
+    String? newPassword,
+  }) async {
+    final payload = <String, dynamic>{
+      if (displayName != null) 'display_name': displayName.trim(),
+      if (role != null) 'role': role,
+      if (isActive != null) 'is_active': isActive,
+      if (newPassword != null && newPassword.isNotEmpty)
+        'new_password': newPassword,
+    };
+    final resp = await _http
+        .patch(
+          _buildHubUri('/v1/admin/users/${Uri.encodeComponent(userId)}'),
+          headers: _headers(jsonBody: true),
+          body: jsonEncode(payload),
+        )
+        .timeout(const Duration(seconds: 15));
+    final data = _decodeResponse(resp);
+    final raw = (data['users'] as List?) ?? const [];
+    return raw
+        .whereType<Map<String, dynamic>>()
+        .map(AgentUserAccount.fromJson)
+        .toList();
+  }
+
+  Future<List<AgentUserAccount>> deleteAdminUser(String userId) async {
+    final resp = await _http
+        .delete(
+          _buildHubUri('/v1/admin/users/${Uri.encodeComponent(userId)}'),
+          headers: _headers(),
+        )
+        .timeout(const Duration(seconds: 15));
+    final data = _decodeResponse(resp);
+    final raw = (data['users'] as List?) ?? const [];
+    return raw
+        .whereType<Map<String, dynamic>>()
+        .map(AgentUserAccount.fromJson)
+        .toList();
+  }
+
+  Future<bool> setAllowSelfRegister(bool enabled) async {
+    final resp = await _http
+        .put(
+          _buildHubUri('/v1/admin/auth-settings'),
+          headers: _headers(jsonBody: true),
+          body: jsonEncode({'allow_self_register': enabled}),
+        )
+        .timeout(const Duration(seconds: 12));
+    final data = _decodeResponse(resp);
+    return data['allow_self_register'] != false;
+  }
+
   void dispose() {
     _http.close();
   }

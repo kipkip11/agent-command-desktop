@@ -913,6 +913,10 @@ class AgentRelayMachine {
     required this.os,
     required this.hostname,
     required this.relayPath,
+    this.connected = true,
+    this.ownerUserId = '',
+    this.ownerUsername = '',
+    this.lastSeenAt,
   });
 
   final String machineId;
@@ -922,6 +926,10 @@ class AgentRelayMachine {
   final String os;
   final String hostname;
   final String relayPath;
+  final bool connected;
+  final String ownerUserId;
+  final String ownerUsername;
+  final String? lastSeenAt;
 
   String get fallbackName {
     if (originalName.isNotEmpty) return originalName;
@@ -933,6 +941,10 @@ class AgentRelayMachine {
     String? name,
     String? originalName,
     bool? isCustomName,
+    bool? connected,
+    String? ownerUserId,
+    String? ownerUsername,
+    String? lastSeenAt,
   }) {
     return AgentRelayMachine(
       machineId: machineId,
@@ -942,6 +954,10 @@ class AgentRelayMachine {
       os: os,
       hostname: hostname,
       relayPath: relayPath,
+      connected: connected ?? this.connected,
+      ownerUserId: ownerUserId ?? this.ownerUserId,
+      ownerUsername: ownerUsername ?? this.ownerUsername,
+      lastSeenAt: lastSeenAt ?? this.lastSeenAt,
     );
   }
 
@@ -956,6 +972,158 @@ class AgentRelayMachine {
       os: (json['os'] ?? '').toString(),
       hostname: (json['hostname'] ?? '').toString(),
       relayPath: (json['relay_path'] ?? '/relay/m/${json['machine_id']}').toString(),
+      connected: json['connected'] != false,
+      ownerUserId: (json['owner_user_id'] ?? '').toString(),
+      ownerUsername: (json['owner_username'] ?? '').toString(),
+      lastSeenAt: json['last_seen_at']?.toString(),
+    );
+  }
+}
+
+class AgentAuthStatus {
+  const AgentAuthStatus({
+    required this.needsSetup,
+    required this.userCount,
+    required this.allowSelfRegister,
+    this.hostDisplayName = '',
+    this.version = '',
+  });
+
+  final bool needsSetup;
+  final int userCount;
+  final bool allowSelfRegister;
+  final String hostDisplayName;
+  final String version;
+
+  factory AgentAuthStatus.fromJson(Map<String, dynamic> json) {
+    return AgentAuthStatus(
+      needsSetup: json['needs_setup'] == true,
+      userCount: (json['user_count'] is num) ? (json['user_count'] as num).toInt() : 0,
+      allowSelfRegister: json['allow_self_register'] != false,
+      hostDisplayName: (json['host_display_name'] ?? '').toString(),
+      version: (json['version'] ?? '').toString(),
+    );
+  }
+}
+
+class AgentUserAccount {
+  const AgentUserAccount({
+    required this.userId,
+    required this.username,
+    required this.displayName,
+    required this.role,
+    this.kind = 'user',
+    this.isActive = true,
+    this.deviceCount = 0,
+    this.createdAt,
+  });
+
+  final String userId;
+  final String username;
+  final String displayName;
+  final String role;
+  final String kind; // 'user' | 'master'
+  final bool isActive;
+  final int deviceCount;
+  final String? createdAt;
+
+  bool get isAdmin => role == 'admin';
+  bool get isUserSession => kind == 'user';
+
+  factory AgentUserAccount.fromJson(Map<String, dynamic> json) {
+    final uname = (json['username'] ?? '').toString();
+    final dname = (json['display_name'] ?? '').toString();
+    return AgentUserAccount(
+      userId: (json['user_id'] ?? '').toString(),
+      username: uname,
+      displayName: dname.isNotEmpty ? dname : uname,
+      role: (json['role'] ?? 'user').toString(),
+      kind: (json['kind'] ?? 'user').toString(),
+      isActive: json['is_active'] != false,
+      deviceCount: (json['device_count'] is num) ? (json['device_count'] as num).toInt() : 0,
+      createdAt: json['created_at']?.toString(),
+    );
+  }
+}
+
+class AgentSyncProfile {
+  const AgentSyncProfile({
+    this.activeMachineId,
+    this.selectedEngine,
+    this.ttsVoiceId,
+    this.approvalMode,
+    this.themeMode,
+    this.sendOnEnter,
+    this.hostAliases = const {},
+    this.updatedAt,
+  });
+
+  final String? activeMachineId;
+  final String? selectedEngine;
+  final String? ttsVoiceId;
+  final String? approvalMode;
+  final String? themeMode;
+  final bool? sendOnEnter;
+  final Map<String, String> hostAliases;
+  final String? updatedAt;
+
+  factory AgentSyncProfile.fromJson(Map<String, dynamic> json) {
+    final prefs = json['preferences'] is Map<String, dynamic>
+        ? (json['preferences'] as Map<String, dynamic>)
+        : json;
+    final rawAliases = prefs['host_aliases'];
+    final aliases = <String, String>{};
+    if (rawAliases is Map) {
+      for (final e in rawAliases.entries) {
+        final k = e.key.toString().trim();
+        final v = (e.value ?? '').toString().trim();
+        if (k.isNotEmpty && v.isNotEmpty) aliases[k] = v;
+      }
+    }
+    return AgentSyncProfile(
+      activeMachineId: prefs['active_machine_id']?.toString(),
+      selectedEngine: prefs['selected_engine']?.toString(),
+      ttsVoiceId: prefs['tts_voice_id']?.toString(),
+      approvalMode: prefs['approval_mode']?.toString(),
+      themeMode: prefs['theme_mode']?.toString(),
+      sendOnEnter: prefs['send_on_enter'] is bool ? prefs['send_on_enter'] as bool : null,
+      hostAliases: aliases,
+      updatedAt: json['updated_at']?.toString(),
+    );
+  }
+}
+
+class AgentAuthSessionResult {
+  const AgentAuthSessionResult({
+    required this.token,
+    required this.user,
+    required this.syncProfile,
+    required this.machines,
+    this.expiresAt,
+  });
+
+  final String token;
+  final AgentUserAccount user;
+  final AgentSyncProfile syncProfile;
+  final List<AgentRelayMachine> machines;
+  final String? expiresAt;
+
+  factory AgentAuthSessionResult.fromJson(Map<String, dynamic> json) {
+    final rawMachines = (json['machines'] as List?) ?? const [];
+    return AgentAuthSessionResult(
+      token: (json['token'] ?? '').toString(),
+      expiresAt: json['expires_at']?.toString(),
+      user: AgentUserAccount.fromJson(
+        (json['user'] as Map?)?.cast<String, dynamic>() ?? const {},
+      ),
+      syncProfile: AgentSyncProfile.fromJson(
+        (json['sync_profile'] as Map?)?.cast<String, dynamic>() ?? const {},
+      ),
+      machines: rawMachines
+          .whereType<Map<String, dynamic>>()
+          .map(AgentRelayMachine.fromJson)
+          .where((m) => m.machineId.isNotEmpty)
+          .toList(),
     );
   }
 }

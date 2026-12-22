@@ -55,6 +55,13 @@ class AgentState extends ChangeNotifier {
   String? _lastConnectionError;
   String? _activeErrorMessage;
 
+  AgentUserAccount? _currentUser;
+  bool _allowSelfRegister = true;
+  List<AgentUserAccount> _adminUsers = const [];
+  bool _isSyncingAccount = false;
+  String? _lastAccountSyncAt;
+  Timer? _syncPushTimer;
+
   List<AgentEngineStatus> _engines = [];
   List<AgentWorkspaceInfo> _workspaces = [];
   List<AgentSessionSummary> _sessions = [];
@@ -119,6 +126,13 @@ class AgentState extends ChangeNotifier {
 
   List<AgentHostProfile> get hosts => _hosts;
   String get activeHostId => _activeHostId;
+  AgentUserAccount? get currentUser => _currentUser;
+  bool get isUserLoggedIn => _currentUser != null && _currentUser!.isUserSession;
+  bool get isAccountAdmin => _currentUser?.isAdmin ?? (_isConnected && !_token.startsWith('usr_'));
+  bool get allowSelfRegister => _allowSelfRegister;
+  List<AgentUserAccount> get adminUsers => _adminUsers;
+  bool get isSyncingAccount => _isSyncingAccount;
+  String? get lastAccountSyncAt => _lastAccountSyncAt;
   AgentHostProfile? get activeHost =>
       _hosts.where((h) => h.id == _activeHostId).firstOrNull ?? _hosts.firstOrNull;
   String get baseUrl => _baseUrl;
@@ -181,6 +195,7 @@ class AgentState extends ChangeNotifier {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_prefTtsVoiceKey, cleaned);
     } catch (_) {}
+    _schedulePushSyncProfile();
   }
 
   Future<List<Map<String, dynamic>>> fetchTtsVoices() =>
@@ -1150,6 +1165,7 @@ class AgentState extends ChangeNotifier {
       _isConnected = true;
       _lastConnectionError = null;
       unawaited(_ensureGlobalSyncConnected());
+      unawaited(syncAccountFromHub(applyRemotePrefs: false));
 
       final agyQuota = _quotasByEngine[AgentEngineId.antigravity];
       if (agyQuota == null || agyQuota.groups.isEmpty) {
@@ -2480,9 +2496,359 @@ class AgentState extends ChangeNotifier {
     _globalConnectedUrl = null;
   }
 
+  // =========================================================================
+  // Multi-User Account Auth, Cross-Device Sync & Admin User Management
+  // =========================================================================
+
+  String _currentPlatformLabel() {
+    if (Platform.isIOS) return 'ios';
+    if (Platform.isMacOS) return 'macos';
+    if (Platform.isWindows) return 'windows';
+    return Platform.operatingSystem;
+  }
+
+  String _currentDeviceLabel() {
+    try {
+      final host = Platform.localHostname.trim();
+      if (host.isNotEmpty) return host;
+    } catch (_) {}
+    return _currentPlatformLabel();
+  }
+
+  Future<AgentAuthStatus?> fetchAuthStatus({String? hubUrl}) =>
+      _client.fetchAuthStatus(hubUrl: hubUrl);
+
+  Future<void> loginWithAccount({
+    required String hubUrl,
+    required String username,
+    required String password,
+  }) async {
+    final normalizedHub = AgentPairingPayload.normalizeBaseUrl(hubUrl);
+    final res = await _client.loginAccount(
+      hubUrl: normalizedHub,
+      username: username,
+      password: password,
+      deviceName: _currentDeviceLabel(),
+      platform: _currentPlatformLabel(),
+    );
+    await _applyAccountSession(hubUrl: normalizedHub, session: res);
+  }
+
+  Future<void> registerWithAccount({
+    required String hubUrl,
+    required String username,
+    required String password,
+    String displayName = '',
+  }) async {
+    final normalizedHub = AgentPairingPayload.normalizeBaseUrl(hubUrl);
+    final res = await _client.registerAccount(
+      hubUrl: normalizedHub,
+      username: username,
+      password: password,
+      displayName: displayName,
+      deviceName: _currentDeviceLabel(),
+      platform: _currentPlatformLabel(),
+    );
+    await _applyAccountSession(hubUrl: normalizedHub, session: res);
+  }
+
+  Future<void> _applyAccountSession({
+    required String hubUrl,
+    required AgentAuthSessionResult session,
+  }) async {
+    await _saveCurrentTimelineToDisk();
+    await _disconnectStream();
+
+    _currentUser = session.user;
+    _relayMachines = session.machines;
+    _lastAccountSyncAt = session.syncProfile.updatedAt ?? DateTime.now().toIso8601String();
+
+    _applyRemoteSyncPreferences(session.syncProfile);
+
+    final rebuiltHosts = <AgentHostProfile>[];
+    if (session.user.isAdmin) {
+      rebuiltHosts.add(
+        AgentHostProfile(
+          id: 'host_hub',
+          name: 'Hub chính',
+          url: hubUrl,
+          osLabel: 'macOS',
+        ),
+      );
+    }
+
+    for (final m in session.machines) {
+      final path = m.relayPath.startsWith('/') ? m.relayPath : '/${m.relayPath}';
+      rebuiltHosts.add(
+        AgentHostProfile(
+          id: 'relay_${m.machineId}',
+          name: displayNameForRelayMachine(m),
+          url: '$hubUrl$path',
+          osLabel: m.os,
+          hostname: m.hostname,
+          isCustomName: m.isCustomName,
+        ),
+      );
+    }
+
+    if (rebuiltHosts.isEmpty) {
+      rebuiltHosts.add(
+        AgentHostProfile(
+          id: 'host_hub',
+          name: 'Hub (${session.user.username})',
+          url: hubUrl,
+          osLabel: 'Hub',
+        ),
+      );
+    }
+
+    final preferredMid = session.syncProfile.activeMachineId?.trim() ?? '';
+    AgentHostProfile chosen = rebuiltHosts.first;
+    if (preferredMid.isNotEmpty) {
+      final exact = rebuiltHosts
+          .where((h) => h.id == 'relay_$preferredMid' || h.id == preferredMid)
+          .firstOrNull;
+      if (exact != null) {
+        chosen = exact;
+      }
+    } else if (!session.user.isAdmin) {
+      final onlineMachine = session.machines.where((m) => m.connected).firstOrNull;
+      if (onlineMachine != null) {
+        final match = rebuiltHosts
+            .where((h) => h.id == 'relay_${onlineMachine.machineId}')
+            .firstOrNull;
+        if (match != null) chosen = match;
+      }
+    }
+
+    _hosts = rebuiltHosts;
+    _activeHostId = chosen.id;
+    _baseUrl = chosen.url;
+    _token = session.token;
+    _activeSession = null;
+    _timeline = [];
+    _sessions = [];
+    _timelineCache.clear();
+    _lastSeqBySession.clear();
+    _lastSeq = 0;
+    _activeErrorMessage = null;
+
+    _client.updateCredentials(baseUrl: _baseUrl, token: _token);
+    try {
+      await _persistHosts();
+      await _persistRelayAliases();
+      for (final h in _hosts) {
+        await _secureStorage.write(
+          key: '$_secureHostTokenPrefix${h.id}',
+          value: _token,
+        );
+      }
+    } catch (_) {}
+
+    notifyListeners();
+    await refreshAll();
+  }
+
+  void _applyRemoteSyncPreferences(AgentSyncProfile sync) {
+    if (sync.ttsVoiceId != null && sync.ttsVoiceId!.trim().isNotEmpty) {
+      _selectedTtsVoiceId = sync.ttsVoiceId!.trim();
+    }
+    if (sync.selectedEngine != null && sync.selectedEngine!.trim().isNotEmpty) {
+      _selectedEngine = AgentEngineId.fromWire(sync.selectedEngine);
+    }
+    if (sync.hostAliases.isNotEmpty) {
+      _relayAliases = {..._relayAliases, ...sync.hostAliases};
+    }
+  }
+
+  Future<void> syncAccountFromHub({bool applyRemotePrefs = true}) async {
+    if (_disposed || _token.isEmpty || _baseUrl.isEmpty) return;
+    _isSyncingAccount = true;
+    try {
+      final me = await _client.fetchAccountMe();
+      if (_disposed || me == null) return;
+      _currentUser = me.user;
+      _allowSelfRegister = me.allowSelfRegister;
+      _lastAccountSyncAt = me.syncProfile.updatedAt ?? DateTime.now().toIso8601String();
+      _applyRelayMachines(me.machines);
+      if (applyRemotePrefs && me.user.isUserSession) {
+        _applyRemoteSyncPreferences(me.syncProfile);
+        await _persistRelayAliases();
+      }
+      if (me.user.isUserSession) {
+        final hubRoot = AgentGatewayClient.hubRootFromUrl(_baseUrl);
+        bool hostsChanged = false;
+        final updated = List<AgentHostProfile>.from(_hosts);
+        for (final m in me.machines) {
+          final path = m.relayPath.startsWith('/') ? m.relayPath : '/${m.relayPath}';
+          final url = '$hubRoot$path';
+          final existingIdx = updated.indexWhere((h) => h.url == url);
+          if (existingIdx < 0) {
+            final newId = 'relay_${m.machineId}';
+            updated.add(
+              AgentHostProfile(
+                id: newId,
+                name: displayNameForRelayMachine(m),
+                url: url,
+                osLabel: m.os,
+                hostname: m.hostname,
+                isCustomName: m.isCustomName,
+              ),
+            );
+            await _secureStorage.write(
+              key: '$_secureHostTokenPrefix$newId',
+              value: _token,
+            );
+            hostsChanged = true;
+          }
+        }
+        if (hostsChanged) {
+          _hosts = updated;
+          await _persistHosts();
+        }
+      }
+    } catch (_) {
+    } finally {
+      _isSyncingAccount = false;
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  void _schedulePushSyncProfile() {
+    if (_disposed || !isUserLoggedIn || _token.isEmpty) return;
+    _syncPushTimer?.cancel();
+    _syncPushTimer = Timer(const Duration(milliseconds: 900), () {
+      unawaited(pushSyncProfile());
+    });
+  }
+
+  Future<void> pushSyncProfile({Map<String, dynamic>? extra}) async {
+    if (_disposed || !isUserLoggedIn || _token.isEmpty) return;
+    final activeRelayId = AgentGatewayClient.relayMachineIdFromUrl(_baseUrl);
+    final payload = <String, dynamic>{
+      'selected_engine': _selectedEngine.value,
+      'tts_voice_id': _selectedTtsVoiceId,
+      'approval_mode': _approvalMode,
+      if (activeRelayId != null) 'active_machine_id': activeRelayId,
+      if (_relayAliases.isNotEmpty) 'host_aliases': _relayAliases,
+      if (extra != null) ...extra,
+    };
+    final updated = await _client.saveSyncProfile(payload);
+    if (updated != null && !_disposed) {
+      _lastAccountSyncAt = updated.updatedAt ?? DateTime.now().toIso8601String();
+      notifyListeners();
+    }
+  }
+
+  Future<void> logoutAccount() async {
+    if (_token.startsWith('usr_')) {
+      await _client.logoutAccount();
+    }
+    await _disconnectStream();
+    await _disconnectGlobalSync();
+    final hubRoot = AgentGatewayClient.hubRootFromUrl(_baseUrl);
+    for (final h in _hosts) {
+      await _secureStorage.delete(key: '$_secureHostTokenPrefix${h.id}');
+    }
+    _currentUser = null;
+    _adminUsers = const [];
+    _token = '';
+    _isConnected = false;
+    _engines = [];
+    _workspaces = [];
+    _sessions = [];
+    _relayMachines = [];
+    _timeline = [];
+    _activeSession = null;
+    _hosts = [
+      AgentHostProfile(
+        id: 'host_default',
+        name: 'Hub',
+        url: hubRoot.isNotEmpty ? hubRoot : defaultPublicUrl,
+        osLabel: 'macOS',
+      ),
+    ];
+    _activeHostId = 'host_default';
+    _baseUrl = _hosts.first.url;
+    _lastConnectionError = 'Đã đăng xuất. Hãy đăng nhập lại tài khoản để đồng bộ thiết bị.';
+    _client.updateCredentials(baseUrl: _baseUrl, token: '');
+    await _persistHosts();
+    notifyListeners();
+  }
+
+  Future<void> changeAccountPassword({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    await _client.changeAccountPassword(
+      currentPassword: currentPassword,
+      newPassword: newPassword,
+    );
+  }
+
+  Future<void> removeEnrolledDevice(String machineId) async {
+    final remaining = await _client.deleteRelayMachine(machineId);
+    _applyRelayMachines(remaining);
+    final targetId = 'relay_${machineId.trim()}';
+    if (_hosts.any((h) => h.id == targetId) && _hosts.length > 1) {
+      await deleteHost(targetId);
+    }
+    notifyListeners();
+  }
+
+  Future<void> loadAdminUsers() async {
+    final res = await _client.fetchAdminUsers();
+    _allowSelfRegister = res.allowSelfRegister;
+    _adminUsers = res.users;
+    if (!_disposed) notifyListeners();
+  }
+
+  Future<void> createAdminUser({
+    required String username,
+    required String password,
+    String displayName = '',
+    String role = 'user',
+  }) async {
+    _adminUsers = await _client.createAdminUser(
+      username: username,
+      password: password,
+      displayName: displayName,
+      role: role,
+    );
+    if (!_disposed) notifyListeners();
+  }
+
+  Future<void> updateAdminUser(
+    String userId, {
+    String? displayName,
+    String? role,
+    bool? isActive,
+    String? newPassword,
+  }) async {
+    _adminUsers = await _client.updateAdminUser(
+      userId,
+      displayName: displayName,
+      role: role,
+      isActive: isActive,
+      newPassword: newPassword,
+    );
+    if (!_disposed) notifyListeners();
+  }
+
+  Future<void> deleteAdminUser(String userId) async {
+    _adminUsers = await _client.deleteAdminUser(userId);
+    if (!_disposed) notifyListeners();
+  }
+
+  Future<void> setAllowSelfRegister(bool enabled) async {
+    _allowSelfRegister = await _client.setAllowSelfRegister(enabled);
+    if (!_disposed) notifyListeners();
+  }
+
   @override
   void dispose() {
     _disposed = true;
+    _syncPushTimer?.cancel();
     _streamTickTimer?.cancel();
     _wsNotifyTimer?.cancel();
     _saveDiskTimer?.cancel();
