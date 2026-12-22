@@ -81,6 +81,9 @@ class AgentState extends ChangeNotifier {
   Map<String, String> _relayAliases = {};
   AgentFleetOverview? _fleetOverview;
   bool _isLoadingFleet = false;
+  List<AgentGroupRoom> _groupRooms = const [];
+  AgentGroupRoomDetail? _activeGroupDetail;
+  bool _isLoadingGroups = false;
   AgentHostInfo? _activeHostInfo;
   final Map<AgentEngineId, AgentEngineQuota> _quotasByEngine = {};
   bool _isRefreshingQuota = false;
@@ -2497,6 +2500,13 @@ class AgentState extends ChangeNotifier {
               _handleRemoteSyncBroadcast(data);
             } else if (type == 'fleet.updated') {
               unawaited(refreshFleetOverview(silent: true));
+            } else if (type == 'group.updated') {
+              unawaited(refreshGroupRooms(silent: true));
+              final rid = data is Map ? (data['room_id'] ?? '').toString() : '';
+              if (_activeGroupDetail != null &&
+                  (rid.isEmpty || _activeGroupDetail!.room.roomId == rid)) {
+                unawaited(openGroupRoom(_activeGroupDetail!.room.roomId, silent: true));
+              }
             } else if (type == 'approval.request' && data is Map<String, dynamic>) {
               final apr = AgentPendingApproval.fromJson(data);
               if (apr.requestId.isNotEmpty) {
@@ -2561,6 +2571,13 @@ class AgentState extends ChangeNotifier {
               notifyListeners();
             } else if (type == 'fleet.updated') {
               unawaited(refreshFleetOverview(silent: true));
+            } else if (type == 'group.updated') {
+              unawaited(refreshGroupRooms(silent: true));
+              final rid = data is Map ? (data['room_id'] ?? '').toString() : '';
+              if (_activeGroupDetail != null &&
+                  (rid.isEmpty || _activeGroupDetail!.room.roomId == rid)) {
+                unawaited(openGroupRoom(_activeGroupDetail!.room.roomId, silent: true));
+              }
             }
           } catch (_) {}
         },
@@ -3084,6 +3101,13 @@ class AgentState extends ChangeNotifier {
               _handleRemoteSyncBroadcast(data);
             } else if (type == 'fleet.updated') {
               unawaited(refreshFleetOverview(silent: true));
+            } else if (type == 'group.updated') {
+              unawaited(refreshGroupRooms(silent: true));
+              final rid = data is Map ? (data['room_id'] ?? '').toString() : '';
+              if (_activeGroupDetail != null &&
+                  (rid.isEmpty || _activeGroupDetail!.room.roomId == rid)) {
+                unawaited(openGroupRoom(_activeGroupDetail!.room.roomId, silent: true));
+              }
             }
           } catch (_) {}
         },
@@ -3254,6 +3278,95 @@ class AgentState extends ChangeNotifier {
   Future<void> deleteFleetCluster(String clusterId) async {
     await _client.deleteFleetCluster(clusterId);
     await refreshFleetOverview(silent: true);
+  }
+
+  // --- Multi-Machine Group War Room ---
+
+  List<AgentGroupRoom> get groupRooms => _groupRooms;
+  AgentGroupRoomDetail? get activeGroupDetail => _activeGroupDetail;
+  bool get isLoadingGroups => _isLoadingGroups;
+
+  Future<void> refreshGroupRooms({bool silent = false}) async {
+    if (_disposed || _token.isEmpty) return;
+    if (!silent) {
+      _isLoadingGroups = true;
+      notifyListeners();
+    }
+    try {
+      final rooms = await _client.fetchGroupRooms();
+      if (_disposed) return;
+      _groupRooms = rooms;
+    } catch (_) {
+      // Hub < v2.1 or offline
+    } finally {
+      if (!_disposed) {
+        _isLoadingGroups = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  Future<void> openGroupRoom(String roomId, {bool silent = false}) async {
+    if (_disposed || _token.isEmpty) return;
+    if (!silent) {
+      _isLoadingGroups = true;
+      notifyListeners();
+    }
+    try {
+      final detail = await _client.fetchGroupRoomDetail(roomId);
+      if (_disposed) return;
+      _activeGroupDetail = detail;
+    } catch (_) {
+    } finally {
+      if (!_disposed) {
+        _isLoadingGroups = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  void clearActiveGroupRoom() {
+    _activeGroupDetail = null;
+    if (!_disposed) notifyListeners();
+  }
+
+  Future<AgentGroupRoom> createGroupRoom({
+    required String name,
+    required List<String> memberMachineIds,
+    String leadMachineId = '',
+    String clusterId = '',
+    String dispatchMode = 'lead_auto',
+    String engine = 'antigravity',
+  }) async {
+    final created = await _client.createGroupRoom(
+      name: name,
+      memberMachineIds: memberMachineIds,
+      leadMachineId: leadMachineId,
+      clusterId: clusterId,
+      dispatchMode: dispatchMode,
+      engine: engine,
+    );
+    await refreshGroupRooms(silent: true);
+    await openGroupRoom(created.roomId, silent: true);
+    return created;
+  }
+
+  Future<void> deleteGroupRoom(String roomId) async {
+    await _client.deleteGroupRoom(roomId);
+    if (_activeGroupDetail?.room.roomId == roomId) {
+      _activeGroupDetail = null;
+    }
+    await refreshGroupRooms(silent: true);
+  }
+
+  Future<void> sendGroupMessage(String roomId, String text) async {
+    await _client.sendGroupMessage(roomId, text);
+    await openGroupRoom(roomId, silent: true);
+  }
+
+  Future<void> stopGroupRoom(String roomId) async {
+    await _client.stopGroupRoom(roomId);
+    await openGroupRoom(roomId, silent: true);
   }
 
   Future<void> syncOnResume() async {

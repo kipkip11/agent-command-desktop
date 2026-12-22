@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../models/agent_models.dart';
 import '../services/agent_state.dart';
+import 'group_war_room_sheet.dart';
 import 'machine_picker_sheet.dart';
 import 't3_theme.dart';
 
@@ -752,6 +753,19 @@ class _FleetClustersSheetState extends State<FleetClustersSheet> {
                                     color: T3Colors.ink(ctx),
                                   ),
                                 ),
+                              ),
+                              IconButton(
+                                tooltip: 'Mở Group giao việc từ cụm ${c.name}',
+                                constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+                                icon: Icon(CupertinoIcons.person_3_fill, size: 18, color: T3Colors.accent(ctx)),
+                                onPressed: () {
+                                  Navigator.of(context).pop();
+                                  showGroupWarRoomSheet(
+                                    context,
+                                    state: widget.state,
+                                    createFromCluster: c,
+                                  );
+                                },
                               ),
                               IconButton(
                                 tooltip: 'Sửa cụm ${c.name}',

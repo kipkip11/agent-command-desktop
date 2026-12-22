@@ -1165,6 +1165,89 @@ class AgentGatewayClient {
     _decodeResponse(resp);
   }
 
+  // --- Multi-Machine Group War Room ---
+
+  Future<List<AgentGroupRoom>> fetchGroupRooms() async {
+    final resp = await _http
+        .get(_buildHubUri('/v1/groups'), headers: _headers())
+        .timeout(const Duration(seconds: 15));
+    final data = _decodeResponse(resp);
+    return ((data['rooms'] as List?) ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(AgentGroupRoom.fromJson)
+        .where((r) => r.roomId.isNotEmpty)
+        .toList();
+  }
+
+  Future<AgentGroupRoom> createGroupRoom({
+    required String name,
+    required List<String> memberMachineIds,
+    String leadMachineId = '',
+    String clusterId = '',
+    String dispatchMode = 'lead_auto',
+    String engine = 'antigravity',
+  }) async {
+    final resp = await _http
+        .post(
+          _buildHubUri('/v1/groups'),
+          headers: _headers(jsonBody: true),
+          body: jsonEncode({
+            'name': name.trim(),
+            'member_machine_ids': memberMachineIds,
+            if (leadMachineId.isNotEmpty) 'lead_machine_id': leadMachineId,
+            if (clusterId.isNotEmpty) 'cluster_id': clusterId,
+            'dispatch_mode': dispatchMode,
+            'engine': engine,
+          }),
+        )
+        .timeout(const Duration(seconds: 15));
+    final data = _decodeResponse(resp);
+    return AgentGroupRoom.fromJson(
+      (data['room'] as Map?)?.cast<String, dynamic>() ?? const {},
+    );
+  }
+
+  Future<AgentGroupRoomDetail> fetchGroupRoomDetail(String roomId) async {
+    final resp = await _http
+        .get(
+          _buildHubUri('/v1/groups/${Uri.encodeComponent(roomId)}'),
+          headers: _headers(),
+        )
+        .timeout(const Duration(seconds: 15));
+    return AgentGroupRoomDetail.fromJson(_decodeResponse(resp));
+  }
+
+  Future<void> deleteGroupRoom(String roomId) async {
+    final resp = await _http
+        .delete(
+          _buildHubUri('/v1/groups/${Uri.encodeComponent(roomId)}'),
+          headers: _headers(),
+        )
+        .timeout(const Duration(seconds: 15));
+    _decodeResponse(resp);
+  }
+
+  Future<void> sendGroupMessage(String roomId, String text) async {
+    final resp = await _http
+        .post(
+          _buildHubUri('/v1/groups/${Uri.encodeComponent(roomId)}/messages'),
+          headers: _headers(jsonBody: true),
+          body: jsonEncode({'text': text.trim()}),
+        )
+        .timeout(const Duration(seconds: 20));
+    _decodeResponse(resp);
+  }
+
+  Future<void> stopGroupRoom(String roomId) async {
+    final resp = await _http
+        .post(
+          _buildHubUri('/v1/groups/${Uri.encodeComponent(roomId)}/stop'),
+          headers: _headers(),
+        )
+        .timeout(const Duration(seconds: 15));
+    _decodeResponse(resp);
+  }
+
   void dispose() {
     _http.close();
   }

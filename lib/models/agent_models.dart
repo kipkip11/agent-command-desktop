@@ -1286,3 +1286,165 @@ class AgentFleetOverview {
     );
   }
 }
+
+class AgentGroupRoom {
+  const AgentGroupRoom({
+    required this.roomId,
+    required this.name,
+    this.clusterId = '',
+    this.ownerUserId = '__master__',
+    this.memberMachineIds = const [],
+    this.leadMachineId = 'hub',
+    this.dispatchMode = 'lead_auto',
+    this.engine = 'antigravity',
+    this.status = 'idle',
+    this.updatedAt = '',
+  });
+
+  final String roomId;
+  final String name;
+  final String clusterId;
+  final String ownerUserId;
+  final List<String> memberMachineIds;
+  final String leadMachineId;
+  final String dispatchMode; // 'lead_auto' | 'broadcast' | 'mention_only'
+  final String engine;
+  final String status; // 'idle' | 'running'
+  final String updatedAt;
+
+  bool get isRunning => status == 'running';
+
+  String get dispatchModeLabel => switch (dispatchMode) {
+        'broadcast' => 'Gọi tất cả',
+        'mention_only' => 'Chỉ @tag',
+        _ => 'Trưởng nhóm chia việc',
+      };
+
+  factory AgentGroupRoom.fromJson(Map<String, dynamic> json) {
+    return AgentGroupRoom(
+      roomId: (json['room_id'] ?? '').toString(),
+      name: (json['name'] ?? '').toString(),
+      clusterId: (json['cluster_id'] ?? '').toString(),
+      ownerUserId: (json['owner_user_id'] ?? '__master__').toString(),
+      memberMachineIds: ((json['member_machine_ids'] as List?) ?? const [])
+          .map((e) => e.toString())
+          .where((e) => e.isNotEmpty)
+          .toList(),
+      leadMachineId: (json['lead_machine_id'] ?? 'hub').toString(),
+      dispatchMode: (json['dispatch_mode'] ?? 'lead_auto').toString(),
+      engine: (json['engine'] ?? 'antigravity').toString(),
+      status: (json['status'] ?? 'idle').toString(),
+      updatedAt: (json['updated_at'] ?? '').toString(),
+    );
+  }
+}
+
+class AgentGroupMessage {
+  const AgentGroupMessage({
+    required this.id,
+    required this.roomId,
+    required this.seq,
+    required this.senderRole,
+    this.senderMachineId = '',
+    this.senderName = '',
+    this.senderOs = '',
+    required this.content,
+    this.createdAt = '',
+  });
+
+  final int id;
+  final String roomId;
+  final int seq;
+  final String senderRole; // 'user' | 'lead' | 'agent' | 'system'
+  final String senderMachineId;
+  final String senderName;
+  final String senderOs;
+  final String content;
+  final String createdAt;
+
+  factory AgentGroupMessage.fromJson(Map<String, dynamic> json) {
+    return AgentGroupMessage(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      roomId: (json['room_id'] ?? '').toString(),
+      seq: (json['seq'] as num?)?.toInt() ?? 0,
+      senderRole: (json['sender_role'] ?? 'agent').toString(),
+      senderMachineId: (json['sender_machine_id'] ?? '').toString(),
+      senderName: (json['sender_name'] ?? '').toString(),
+      senderOs: (json['sender_os'] ?? '').toString(),
+      content: (json['content'] ?? '').toString(),
+      createdAt: (json['created_at'] ?? '').toString(),
+    );
+  }
+}
+
+class AgentGroupTask {
+  const AgentGroupTask({
+    required this.taskId,
+    required this.roomId,
+    required this.runId,
+    required this.machineId,
+    this.machineName = '',
+    this.machineOs = '',
+    this.assignedPrompt = '',
+    this.status = 'queued',
+    this.resultPreview = '',
+  });
+
+  final String taskId;
+  final String roomId;
+  final String runId;
+  final String machineId;
+  final String machineName;
+  final String machineOs;
+  final String assignedPrompt;
+  final String status; // 'queued' | 'running' | 'done' | 'failed' | 'stopped'
+  final String resultPreview;
+
+  factory AgentGroupTask.fromJson(Map<String, dynamic> json) {
+    return AgentGroupTask(
+      taskId: (json['task_id'] ?? '').toString(),
+      roomId: (json['room_id'] ?? '').toString(),
+      runId: (json['run_id'] ?? '').toString(),
+      machineId: (json['machine_id'] ?? '').toString(),
+      machineName: (json['machine_name'] ?? '').toString(),
+      machineOs: (json['machine_os'] ?? '').toString(),
+      assignedPrompt: (json['assigned_prompt'] ?? '').toString(),
+      status: (json['status'] ?? 'queued').toString(),
+      resultPreview: (json['result_preview'] ?? '').toString(),
+    );
+  }
+}
+
+class AgentGroupRoomDetail {
+  const AgentGroupRoomDetail({
+    required this.room,
+    this.members = const [],
+    this.messages = const [],
+    this.tasks = const [],
+  });
+
+  final AgentGroupRoom room;
+  final List<AgentRelayMachine> members;
+  final List<AgentGroupMessage> messages;
+  final List<AgentGroupTask> tasks;
+
+  factory AgentGroupRoomDetail.fromJson(Map<String, dynamic> json) {
+    return AgentGroupRoomDetail(
+      room: AgentGroupRoom.fromJson(
+        (json['room'] as Map?)?.cast<String, dynamic>() ?? const {},
+      ),
+      members: ((json['members'] as List?) ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(AgentRelayMachine.fromJson)
+          .toList(),
+      messages: ((json['messages'] as List?) ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(AgentGroupMessage.fromJson)
+          .toList(),
+      tasks: ((json['tasks'] as List?) ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(AgentGroupTask.fromJson)
+          .toList(),
+    );
+  }
+}

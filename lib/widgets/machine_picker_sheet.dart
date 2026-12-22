@@ -6,6 +6,7 @@ import '../services/agent_gateway_client.dart';
 import '../services/agent_state.dart';
 import 'desktop_pairing_dialog.dart';
 import 'fleet_clusters_sheet.dart';
+import 'group_war_room_sheet.dart';
 import 'rename_host_sheet.dart';
 import 't3_theme.dart';
 
@@ -124,6 +125,14 @@ Future<void> showMachinePickerSheet(
                       'Chọn máy đang điều khiển',
                       style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
                     ),
+                  ),
+                  TextButton.icon(
+                    onPressed: () {
+                      Navigator.of(sheetCtx).pop();
+                      showGroupWarRoomSheet(context, state: state);
+                    },
+                    icon: const Icon(CupertinoIcons.person_3_fill, size: 15),
+                    label: const Text('Nhóm AI'),
                   ),
                   TextButton.icon(
                     onPressed: () {

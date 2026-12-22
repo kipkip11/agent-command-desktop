@@ -13,6 +13,7 @@ import '../services/agent_state.dart';
 import '../widgets/account_auth_sheet.dart';
 import '../widgets/antigravity_accounts_sheet.dart';
 import '../widgets/desktop_pairing_dialog.dart';
+import '../widgets/group_war_room_sheet.dart';
 import '../widgets/machine_picker_sheet.dart';
 import '../widgets/model_quota_sheet.dart';
 import '../widgets/new_session_sheet.dart';
@@ -589,6 +590,53 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                   ),
                 ),
               ],
+            ),
+          ),
+
+          // Account & Cross-Device Sync pill
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(10),
+              onTap: () => showGroupWarRoomSheet(context, state: st),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                decoration: BoxDecoration(
+                  color: T3Colors.accent(context).withValues(alpha: 0.10),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: T3Colors.accent(context).withValues(alpha: 0.30),
+                    width: 0.75,
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      CupertinoIcons.person_3_fill,
+                      size: 16,
+                      color: T3Colors.accent(context),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Phòng Nhóm AI đa máy',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: T3Colors.ink(context),
+                        ),
+                      ),
+                    ),
+                    Icon(
+                      CupertinoIcons.chevron_right,
+                      size: 13,
+                      color: T3Colors.inkMuted(context),
+                    ),
+                  ],
+                ),
+              ),
             ),
           ),
 
