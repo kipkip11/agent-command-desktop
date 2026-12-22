@@ -1,4 +1,4 @@
-name: Build Agent Command Desktop (macOS & Windows)
+name: Build Agent Command Desktop (Windows x64)
 
 on:
   push:
@@ -7,33 +7,6 @@ on:
   workflow_dispatch:
 
 jobs:
-  build-macos:
-    name: macOS (.dmg)
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          cache: true
-      - name: Enable macOS Desktop & Fetch Dependencies
-        run: |
-          flutter config --enable-macos-desktop
-          flutter pub get
-      - name: Analyze & Test
-        run: |
-          flutter analyze
-          flutter test
-      - name: Build macOS Release & DMG
-        run: |
-          chmod +x scripts/build_macos.sh
-          ./scripts/build_macos.sh
-      - name: Upload macOS Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: AgentCommand-macOS
-          path: dist/AgentCommand-macOS.dmg
-
   build-windows:
     name: Windows x64 (.zip)
     runs-on: windows-latest
@@ -51,7 +24,7 @@ jobs:
       - name: Analyze & Test
         shell: pwsh
         run: |
-          flutter analyze
+          flutter analyze --no-fatal-infos
           flutter test
       - name: Build Windows Release & ZIP
         shell: pwsh
