@@ -1217,6 +1217,34 @@ class AgentGatewayClient {
     return AgentGroupRoomDetail.fromJson(_decodeResponse(resp));
   }
 
+  Future<AgentGroupRoom> updateGroupRoom(
+    String roomId, {
+    String? name,
+    List<String>? memberMachineIds,
+    String? leadMachineId,
+    String? dispatchMode,
+    String? engine,
+  }) async {
+    final resp = await _http
+        .put(
+          _buildHubUri('/v1/groups/${Uri.encodeComponent(roomId)}'),
+          headers: _headers(jsonBody: true),
+          body: jsonEncode({
+            if (name != null) 'name': name.trim(),
+            if (memberMachineIds != null)
+              'member_machine_ids': memberMachineIds,
+            if (leadMachineId != null) 'lead_machine_id': leadMachineId,
+            if (dispatchMode != null) 'dispatch_mode': dispatchMode,
+            if (engine != null) 'engine': engine,
+          }),
+        )
+        .timeout(const Duration(seconds: 15));
+    final data = _decodeResponse(resp);
+    return AgentGroupRoom.fromJson(
+      (data['room'] as Map?)?.cast<String, dynamic>() ?? const {},
+    );
+  }
+
   Future<void> deleteGroupRoom(String roomId) async {
     final resp = await _http
         .delete(

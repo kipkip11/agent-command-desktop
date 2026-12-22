@@ -24,6 +24,7 @@ Future<void> showDesktopCommandPalette(
   required VoidCallback onNewThread,
   required VoidCallback onOpenSettings,
   required VoidCallback onSelectSessionView,
+  VoidCallback? onOpenGroupWorkspace,
 }) async {
   await showDialog<void>(
     context: context,
@@ -35,6 +36,7 @@ Future<void> showDesktopCommandPalette(
       onNewThread: onNewThread,
       onOpenSettings: onOpenSettings,
       onSelectSessionView: onSelectSessionView,
+      onOpenGroupWorkspace: onOpenGroupWorkspace,
     ),
   );
 }
@@ -67,6 +69,7 @@ class _DesktopCommandPaletteDialog extends StatefulWidget {
     required this.onNewThread,
     required this.onOpenSettings,
     required this.onSelectSessionView,
+    this.onOpenGroupWorkspace,
   });
 
   final AgentState state;
@@ -75,6 +78,7 @@ class _DesktopCommandPaletteDialog extends StatefulWidget {
   final VoidCallback onNewThread;
   final VoidCallback onOpenSettings;
   final VoidCallback onSelectSessionView;
+  final VoidCallback? onOpenGroupWorkspace;
 
   @override
   State<_DesktopCommandPaletteDialog> createState() =>
@@ -134,17 +138,23 @@ class _DesktopCommandPaletteDialogState
       ),
       _PaletteAction(
         section: 'LỆNH NHANH',
-        title: 'Phòng Nhóm AI đa máy (War Room)',
-        subtitle: 'Giao việc nhiều máy Mac & Windows phối hợp xử lý cùng lúc',
+        title: 'Mở Nhóm AI đa máy',
+        subtitle: 'Giao việc nhiều máy Mac & Windows phối hợp trong màn hình chính',
         icon: CupertinoIcons.person_3_fill,
         accentColor: accent,
-        onRun: () => showGroupWarRoomSheet(hostCtx, state: st),
+        onRun: () {
+          if (widget.onOpenGroupWorkspace != null) {
+            widget.onOpenGroupWorkspace!();
+          } else {
+            unawaited(showGroupWarRoomSheet(hostCtx, state: st));
+          }
+        },
       ),
       _PaletteAction(
         section: 'LỆNH NHANH',
-        title: 'Cụm máy & Quyền kết hợp (Fleet)',
-        subtitle: 'Thiết lập chế độ Độc lập, Theo cụm hoặc Kết hợp toàn bộ',
-        icon: CupertinoIcons.circle_grid_hex_fill,
+        title: 'Quyền phối hợp & Nhật ký (Fleet)',
+        subtitle: 'Chỉnh Độc lập / Theo nhóm / Toàn bộ và xem lịch sử ủy quyền',
+        icon: CupertinoIcons.shield_lefthalf_fill,
         onRun: () => showFleetClustersSheet(hostCtx, state: st),
       ),
       _PaletteAction(

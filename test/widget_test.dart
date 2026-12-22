@@ -65,9 +65,9 @@ HOST_DISPLAY_NAME="Mac mini Pro"
     });
   });
 
-  group('Desktop UI smoke tests (Sequoia Studio v1.5)', () {
+  group('Desktop UI smoke tests (Unified Group Studio v1.6)', () {
     testWidgets(
-      '3-Pane Desktop Studio renders cleanly at 1360x860 and adapts at 900x620',
+      '3-Pane Studio switches cleanly between Phiên, Nhóm AI (full-canvas), and Máy chủ',
       (tester) async {
         SharedPreferences.setMockInitialValues({});
         final state = AgentState();
@@ -85,12 +85,19 @@ HOST_DISPLAY_NAME="Mac mini Pro"
         );
         await tester.pump();
 
-        // Navigation Rail destinations & Right Inspector are visible at 1360px
+        // Streamlined 4-item Navigation Rail + Right Inspector
         expect(find.text('Phiên'), findsOneWidget);
         expect(find.text('Nhóm AI'), findsOneWidget);
-        expect(find.text('Fleet'), findsOneWidget);
+        expect(find.text('Giọng nói'), findsOneWidget);
         expect(find.text('Máy chủ'), findsWidgets);
         expect(find.text('Bảng ngữ cảnh'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        // Switch to Unified Nhóm AI workspace -> full-canvas Group View + Group Inspector (NO popup!)
+        await tester.tap(find.text('Nhóm AI'));
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(find.text('DANH SÁCH NHÓM'), findsOneWidget);
+        expect(find.text('Thông tin Nhóm AI'), findsOneWidget);
         expect(tester.takeException(), isNull);
 
         // Resize down to minimum desktop window dimensions and switch to dark mode
@@ -98,8 +105,8 @@ HOST_DISPLAY_NAME="Mac mini Pro"
         tester.view.physicalSize = const Size(900, 620);
         await tester.pump(const Duration(milliseconds: 200));
 
-        // Right Inspector auto-hides gracefully on narrow desktop widths
-        expect(find.text('Bảng ngữ cảnh'), findsNothing);
+        // Inspector auto-hides gracefully on narrow desktop widths
+        expect(find.text('Thông tin Nhóm AI'), findsNothing);
         expect(tester.takeException(), isNull);
 
         // Switch to Settings & Hosts view via Navigation Rail and confirm zero overflow
@@ -133,7 +140,7 @@ HOST_DISPLAY_NAME="Mac mini Pro"
       await tester.pump(const Duration(milliseconds: 200));
 
       expect(find.text('LỆNH NHANH'), findsOneWidget);
-      expect(find.text('Tạo phiên làm việc mới'), findsOneWidget);
+      expect(find.text('Mở Nhóm AI đa máy'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });

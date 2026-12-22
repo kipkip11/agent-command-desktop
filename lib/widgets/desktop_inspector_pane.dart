@@ -21,11 +21,13 @@ class DesktopInspectorPane extends StatelessWidget {
     required this.state,
     required this.onClose,
     required this.onOpenSettings,
+    this.onOpenGroupWorkspace,
   });
 
   final AgentState state;
   final VoidCallback onClose;
   final VoidCallback onOpenSettings;
+  final VoidCallback? onOpenGroupWorkspace;
 
   @override
   Widget build(BuildContext context) {
@@ -101,12 +103,12 @@ class DesktopInspectorPane extends StatelessWidget {
             child: ListView(
               padding: const EdgeInsets.fromLTRB(12, 12, 12, 20),
               children: [
-                // 1. Active Machine & Fleet Card
+                // 1. Active Machine & Collaboration Card
                 _InspectorCard(
-                  title: 'MÁY CHỦ & CỤM MÁY',
+                  title: 'MÁY CHỦ & PHỐI HỢP',
                   trailing: _MiniLinkButton(
-                    label: 'Cụm Fleet',
-                    onTap: () => showFleetClustersSheet(context, state: state),
+                    label: 'Quyền máy',
+                    onTap: onOpenSettings,
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -527,14 +529,19 @@ class DesktopInspectorPane extends StatelessWidget {
                       _StudioQuickRow(
                         icon: CupertinoIcons.person_3_fill,
                         color: T3Colors.greenOf(context),
-                        title: 'Phòng Nhóm AI đa máy',
+                        title: 'Nhóm AI đa máy',
                         subtitle: state.groupRooms.isNotEmpty
-                            ? '${state.groupRooms.length} phòng đang có'
+                            ? '${state.groupRooms.length} nhóm · Tự hỗ trợ chéo'
                             : 'Phối hợp Mac + Windows',
-                        onTap: () => showGroupWarRoomSheet(
-                          context,
-                          state: state,
-                        ),
+                        onTap: () {
+                          if (onOpenGroupWorkspace != null) {
+                            onOpenGroupWorkspace!();
+                          } else {
+                            unawaited(
+                              showGroupWarRoomSheet(context, state: state),
+                            );
+                          }
+                        },
                       ),
                     ],
                   ),

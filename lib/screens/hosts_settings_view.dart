@@ -23,11 +23,13 @@ class HostsSettingsView extends StatefulWidget {
     required this.state,
     required this.prefs,
     this.onBackToThreads,
+    this.onOpenGroupWorkspace,
   });
 
   final AgentState state;
   final DesktopPreferences prefs;
   final VoidCallback? onBackToThreads;
+  final VoidCallback? onOpenGroupWorkspace;
 
   @override
   State<HostsSettingsView> createState() => _HostsSettingsViewState();
@@ -345,13 +347,40 @@ class _HostsSettingsViewState extends State<HostsSettingsView> {
                           children: [
                             FilledButton.tonalIcon(
                               onPressed: st.isConnected
+                                  ? () {
+                                      if (widget.onOpenGroupWorkspace != null) {
+                                        widget.onOpenGroupWorkspace!();
+                                      } else {
+                                        unawaited(
+                                          showFleetClustersSheet(
+                                            context,
+                                            state: st,
+                                          ),
+                                        );
+                                      }
+                                    }
+                                  : null,
+                              icon: const Icon(
+                                CupertinoIcons.person_3_fill,
+                                size: 16,
+                              ),
+                              label: Text(
+                                'Nhóm AI đa máy (${st.groupRooms.length})',
+                              ),
+                            ),
+                            OutlinedButton.icon(
+                              onPressed: st.isConnected
                                   ? () => showFleetClustersSheet(
                                         context,
                                         state: st,
+                                        initialTab: 2,
                                       )
                                   : null,
-                              icon: const Icon(CupertinoIcons.link, size: 16),
-                              label: const Text('Cụm máy & Kết hợp (Độc lập / Cụm / Toàn bộ)'),
+                              icon: const Icon(
+                                CupertinoIcons.time,
+                                size: 16,
+                              ),
+                              label: const Text('Nhật ký ủy quyền & Fleet nâng cao'),
                             ),
                             FilledButton.tonalIcon(
                               onPressed: st.isConnected
@@ -441,6 +470,105 @@ class _HostsSettingsViewState extends State<HostsSettingsView> {
                     ),
                   ),
                   const SizedBox(height: 16),
+
+                  // 2b. Unified Machine Collaboration Policies (Standalone / Group / Mesh)
+                  if ((st.fleetOverview?.machines ?? const []).isNotEmpty) ...[
+                    _SectionCard(
+                      title: 'Quyền phối hợp giữa các máy (Độc lập / Theo nhóm / Toàn bộ)',
+                      subtitle:
+                          'Khi chọn "Theo nhóm", chỉ cần các máy cùng nằm trong 1 Nhóm AI là tự động hỗ trợ biên dịch & chạy lệnh chéo cho nhau',
+                      child: Column(
+                        children: [
+                          for (var i = 0;
+                              i < st.fleetOverview!.machines.length;
+                              i++) ...[
+                            if (i > 0)
+                              Divider(
+                                height: 18,
+                                color: T3Colors.border(context),
+                              ),
+                            Builder(
+                              builder: (ctx) {
+                                final fm = st.fleetOverview!.machines[i];
+                                return Row(
+                                  children: [
+                                    Icon(
+                                      iconForAgentOs(fm.os),
+                                      size: 17,
+                                      color: fm.connected
+                                          ? T3Colors.greenOf(ctx)
+                                          : T3Colors.inkMuted(ctx),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            '${fm.name}${fm.os.isNotEmpty ? ' (${fm.os})' : ''}',
+                                            style: TextStyle(
+                                              fontSize: 13.5,
+                                              fontWeight: FontWeight.w600,
+                                              color: T3Colors.ink(ctx),
+                                            ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            fm.clusterNames.isNotEmpty
+                                                ? '${fm.connected ? "Online" : "Offline"} · Nhóm: ${fm.clusterNames.join(", ")}'
+                                                : '${fm.connected ? "Online" : "Offline"} · ${fm.collabModeLabel}',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              color:
+                                                  T3Colors.inkSecondary(ctx),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    SegmentedButton<String>(
+                                      showSelectedIcon: false,
+                                      segments: const [
+                                        ButtonSegment(
+                                          value: 'standalone',
+                                          label: Text('Độc lập'),
+                                        ),
+                                        ButtonSegment(
+                                          value: 'group',
+                                          label: Text('Theo nhóm'),
+                                        ),
+                                        ButtonSegment(
+                                          value: 'mesh',
+                                          label: Text('Toàn bộ'),
+                                        ),
+                                      ],
+                                      selected: {fm.collabMode},
+                                      onSelectionChanged: (sel) {
+                                        if (sel.isNotEmpty &&
+                                            sel.first != fm.collabMode) {
+                                          unawaited(
+                                            st.updateMachineFleetPolicy(
+                                              fm.machineId,
+                                              collabMode: sel.first,
+                                            ),
+                                          );
+                                        }
+                                      },
+                                    ),
+                                  ],
+                                );
+                              },
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                  ],
 
                   // 3. Online Hub Relay Machines
                   if (relayMachines.isNotEmpty) ...[

@@ -13,17 +13,20 @@ import '../services/agent_state.dart';
 import '../widgets/account_auth_sheet.dart';
 import '../widgets/antigravity_accounts_sheet.dart';
 import '../widgets/desktop_command_palette.dart';
+import '../widgets/desktop_group_inspector_pane.dart';
 import '../widgets/desktop_inspector_pane.dart';
 import '../widgets/desktop_pairing_dialog.dart';
 import '../widgets/fleet_clusters_sheet.dart';
-import '../widgets/group_war_room_sheet.dart';
 import '../widgets/machine_picker_sheet.dart';
 import '../widgets/model_quota_sheet.dart';
 import '../widgets/new_session_sheet.dart';
 import '../widgets/t3_theme.dart';
 import '../widgets/voice_conversation_sheet.dart';
+import 'group_workspace_view.dart';
 import 'hosts_settings_view.dart';
 import 'thread_screen.dart';
+
+enum _DesktopNavSection { threads, groups, settings }
 
 class _NewThreadIntent extends Intent {
   const _NewThreadIntent();
@@ -50,8 +53,8 @@ class _OpenSettingsIntent extends Intent {
 }
 
 /// Sequoia Glass × Command Studio 3-Pane Desktop Shell for macOS and Windows.
-/// Implements Apple HIG desktop patterns (`designing-for-macos.md`, `split-views.md`,
-/// `sidebars.md`, `toolbars.md`, `liquid-glass.md`).
+/// Unifies single-machine Threads and multi-machine AI Groups into the same
+/// native 3-pane workspace (Navigation Rail · Sidebar · Main Canvas · Inspector).
 class AgentDesktopShell extends StatefulWidget {
   const AgentDesktopShell({
     super.key,
@@ -76,8 +79,8 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
   DesktopNotice? _activeNotice;
   Timer? _noticeTimer;
 
+  _DesktopNavSection _section = _DesktopNavSection.threads;
   bool _groupByProject = false;
-  bool _showingSettings = false;
   String _query = '';
 
   @override
@@ -115,7 +118,7 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
 
   Future<void> _openNewThread({AgentWorkspaceInfo? workspace}) async {
     if (!widget.state.isConnected) {
-      setState(() => _showingSettings = true);
+      setState(() => _section = _DesktopNavSection.settings);
       return;
     }
     final accent = T3Colors.accent(context);
@@ -126,7 +129,45 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
       initialWorkspace: workspace,
     );
     if (!mounted) return;
-    setState(() => _showingSettings = false);
+    setState(() => _section = _DesktopNavSection.threads);
+  }
+
+  Future<void> _openGroupWorkspace({String? roomId}) async {
+    setState(() {
+      _section = _DesktopNavSection.groups;
+      _query = '';
+      _searchCtrl.clear();
+    });
+    if (!widget.prefs.sidebarVisible) {
+      unawaited(widget.prefs.setSidebarVisible(true));
+    }
+    unawaited(widget.state.refreshFleetOverview(silent: true));
+    await widget.state.refreshGroupRooms(silent: true);
+    if (!mounted) return;
+    if (roomId != null && roomId.isNotEmpty) {
+      unawaited(widget.state.openGroupRoom(roomId));
+    } else if (widget.state.activeGroupDetail == null &&
+        widget.state.groupRooms.isNotEmpty) {
+      unawaited(widget.state.openGroupRoom(widget.state.groupRooms.first.roomId));
+    }
+  }
+
+  Future<void> _openCreateGroup({AgentGroupRoom? existing}) async {
+    if (!widget.state.isConnected) {
+      setState(() => _section = _DesktopNavSection.settings);
+      return;
+    }
+    final createdOrUpdated = await showCreateOrEditGroupDialog(
+      context,
+      state: widget.state,
+      existingRoom: existing,
+    );
+    if (!mounted || createdOrUpdated == null) return;
+    setState(() => _section = _DesktopNavSection.groups);
+    if (!widget.prefs.sidebarVisible) {
+      unawaited(widget.prefs.setSidebarVisible(true));
+    }
+    unawaited(widget.state.openGroupRoom(createdOrUpdated.roomId));
   }
 
   Future<void> _openPairing() async {
@@ -146,8 +187,11 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
         state: widget.state,
         prefs: widget.prefs,
         onNewThread: () => unawaited(_openNewThread()),
-        onOpenSettings: () => setState(() => _showingSettings = true),
-        onSelectSessionView: () => setState(() => _showingSettings = false),
+        onOpenGroupWorkspace: () => unawaited(_openGroupWorkspace()),
+        onOpenSettings: () =>
+            setState(() => _section = _DesktopNavSection.settings),
+        onSelectSessionView: () =>
+            setState(() => _section = _DesktopNavSection.threads),
       ),
     );
   }
@@ -211,7 +255,8 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                     LogicalKeyboardKey.comma,
                     meta: true,
                   ),
-                  onSelected: () => setState(() => _showingSettings = true),
+                  onSelected: () =>
+                      setState(() => _section = _DesktopNavSection.settings),
                 ),
               ],
             ),
@@ -241,6 +286,10 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
               onSelected: _openNewThread,
             ),
             PlatformMenuItem(
+              label: 'Tạo Nhóm AI đa máy mới…',
+              onSelected: () => unawaited(_openCreateGroup()),
+            ),
+            PlatformMenuItem(
               label: 'Ghép nối máy chủ mới…',
               onSelected: _openPairing,
             ),
@@ -258,7 +307,7 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
           label: 'View',
           menus: [
             PlatformMenuItem(
-              label: prefs.sidebarVisible ? 'Ẩn thanh phiên' : 'Hiện thanh phiên',
+              label: prefs.sidebarVisible ? 'Ẩn thanh bên' : 'Hiện thanh bên',
               shortcut: const SingleActivator(
                 LogicalKeyboardKey.keyB,
                 meta: true,
@@ -306,15 +355,15 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
           label: 'Agent',
           menus: [
             PlatformMenuItem(
+              label: 'Nhóm AI đa máy',
+              onSelected: () => unawaited(_openGroupWorkspace()),
+            ),
+            PlatformMenuItem(
               label: 'Hội thoại giọng nói với AI…',
               onSelected: () => showVoiceConversationSheet(context, state: st),
             ),
             PlatformMenuItem(
-              label: 'Phòng Nhóm AI đa máy…',
-              onSelected: () => showGroupWarRoomSheet(context, state: st),
-            ),
-            PlatformMenuItem(
-              label: 'Cụm máy & Quyền kết hợp (Fleet)…',
+              label: 'Quyền phối hợp & Nhật ký (Fleet)…',
               onSelected: () => showFleetClustersSheet(context, state: st),
             ),
             PlatformMenuItem(
@@ -410,13 +459,17 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
             : const <AgentProjectGroup>[];
         final activeEngine = st.threadEngineFilter;
         final pendingApprovalsCount = st.pendingApprovals.length;
+        final runningGroupsCount =
+            st.groupRooms.where((r) => r.isRunning).length;
 
         final shell = Shortcuts(
           shortcuts: shortcuts,
           child: Actions(
             actions: <Type, Action<Intent>>{
               _NewThreadIntent: CallbackAction<_NewThreadIntent>(
-                onInvoke: (_) => _openNewThread(),
+                onInvoke: (_) => _section == _DesktopNavSection.groups
+                    ? _openCreateGroup()
+                    : _openNewThread(),
               ),
               _OpenCommandPaletteIntent:
                   CallbackAction<_OpenCommandPaletteIntent>(
@@ -436,7 +489,11 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
               ),
               _OpenSettingsIntent: CallbackAction<_OpenSettingsIntent>(
                 onInvoke: (_) {
-                  setState(() => _showingSettings = !_showingSettings);
+                  setState(() {
+                    _section = _section == _DesktopNavSection.settings
+                        ? _DesktopNavSection.threads
+                        : _DesktopNavSection.settings;
+                  });
                   return null;
                 },
               ),
@@ -447,21 +504,23 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                 backgroundColor: T3Colors.canvas(context),
                 body: LayoutBuilder(
                   builder: (context, constraints) {
-                    final canShowInspector = !_showingSettings &&
-                        prefs.inspectorVisible &&
-                        constraints.maxWidth >= 1140;
+                    final canShowInspector =
+                        _section != _DesktopNavSection.settings &&
+                            prefs.inspectorVisible &&
+                            constraints.maxWidth >= 1140;
 
                     return Stack(
                       children: [
                         Row(
                           children: [
-                            // 1. Primary Studio Navigation Rail
+                            // 1. Primary Studio Navigation Rail (4 focused destinations)
                             _buildNavigationRail(
                               context,
                               st: st,
                               prefs: prefs,
                               accent: accent,
                               pendingApprovalsCount: pendingApprovalsCount,
+                              runningGroupsCount: runningGroupsCount,
                             ),
                             VerticalDivider(
                               width: 1,
@@ -469,20 +528,27 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                               color: T3Colors.border(context),
                             ),
 
-                            // 2. Clean Session Sidebar (resizable, hideable)
+                            // 2. Adaptive Sidebar (Sessions List OR AI Groups List)
                             if (prefs.sidebarVisible) ...[
                               SizedBox(
                                 width: prefs.sidebarWidth,
-                                child: _buildSidebar(
-                                  context,
-                                  st: st,
-                                  prefs: prefs,
-                                  accent: accent,
-                                  flatItems: flatItems,
-                                  timeBuckets: timeBuckets,
-                                  projectGroups: projectGroups,
-                                  activeEngine: activeEngine,
-                                ),
+                                child: _section == _DesktopNavSection.groups
+                                    ? _buildGroupsSidebar(
+                                        context,
+                                        st: st,
+                                        prefs: prefs,
+                                        accent: accent,
+                                      )
+                                    : _buildSessionsSidebar(
+                                        context,
+                                        st: st,
+                                        prefs: prefs,
+                                        accent: accent,
+                                        flatItems: flatItems,
+                                        timeBuckets: timeBuckets,
+                                        projectGroups: projectGroups,
+                                        activeEngine: activeEngine,
+                                      ),
                               ),
                               // Draggable thin 1pt split-view divider (`split-views.md`)
                               MouseRegion(
@@ -509,52 +575,114 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                               ),
                             ],
 
-                            // 3. Main Content Canvas
+                            // 3. Main Content Canvas (ThreadScreen / GroupWorkspaceView / HostsSettingsView)
                             Expanded(
-                              child: _showingSettings
-                                  ? HostsSettingsView(
-                                      state: st,
-                                      prefs: prefs,
-                                      onBackToThreads: () => setState(
-                                        () => _showingSettings = false,
-                                      ),
-                                    )
-                                  : ThreadScreen(
-                                      state: st,
-                                      embeddedInTab: true,
-                                      sendOnEnter: prefs.sendOnEnter,
-                                      inspectorOpen: canShowInspector,
-                                      onToggleInspector: () =>
-                                          unawaited(prefs.toggleInspector()),
-                                      onOpenCommandPalette:
-                                          _openCommandPalette,
-                                      leadingWidget: !prefs.sidebarVisible
-                                          ? IconButton(
-                                              tooltip:
-                                                  'Hiện thanh phiên (${isMac ? "⌘B" : "Ctrl+B"})',
-                                              icon: const Icon(
-                                                CupertinoIcons.sidebar_left,
-                                                size: 18,
-                                              ),
-                                              onPressed: () =>
-                                                  prefs.toggleSidebar(),
-                                            )
-                                          : null,
-                                      onOpenSettings: () => setState(
-                                        () => _showingSettings = true,
-                                      ),
+                              child: switch (_section) {
+                                _DesktopNavSection.settings => HostsSettingsView(
+                                    state: st,
+                                    prefs: prefs,
+                                    onBackToThreads: () => setState(
+                                      () => _section =
+                                          _DesktopNavSection.threads,
                                     ),
+                                    onOpenGroupWorkspace: () =>
+                                        unawaited(_openGroupWorkspace()),
+                                  ),
+                                _DesktopNavSection.groups => GroupWorkspaceView(
+                                    state: st,
+                                    sendOnEnter: prefs.sendOnEnter,
+                                    inspectorOpen: canShowInspector,
+                                    onToggleInspector: () =>
+                                        unawaited(prefs.toggleInspector()),
+                                    onOpenCommandPalette: _openCommandPalette,
+                                    onCreateGroup: () =>
+                                        unawaited(_openCreateGroup()),
+                                    onEditActiveGroup: st.activeGroupDetail !=
+                                            null
+                                        ? () => unawaited(
+                                              _openCreateGroup(
+                                                existing:
+                                                    st.activeGroupDetail!.room,
+                                              ),
+                                            )
+                                        : null,
+                                    leadingWidget: !prefs.sidebarVisible
+                                        ? IconButton(
+                                            tooltip:
+                                                'Hiện danh sách Nhóm (${isMac ? "⌘B" : "Ctrl+B"})',
+                                            icon: const Icon(
+                                              CupertinoIcons.sidebar_left,
+                                              size: 18,
+                                            ),
+                                            onPressed: () =>
+                                                prefs.toggleSidebar(),
+                                          )
+                                        : null,
+                                  ),
+                                _DesktopNavSection.threads => ThreadScreen(
+                                    state: st,
+                                    embeddedInTab: true,
+                                    sendOnEnter: prefs.sendOnEnter,
+                                    inspectorOpen: canShowInspector,
+                                    onToggleInspector: () =>
+                                        unawaited(prefs.toggleInspector()),
+                                    onOpenCommandPalette: _openCommandPalette,
+                                    onOpenGroupWorkspace: () =>
+                                        unawaited(_openGroupWorkspace()),
+                                    leadingWidget: !prefs.sidebarVisible
+                                        ? IconButton(
+                                            tooltip:
+                                                'Hiện thanh phiên (${isMac ? "⌘B" : "Ctrl+B"})',
+                                            icon: const Icon(
+                                              CupertinoIcons.sidebar_left,
+                                              size: 18,
+                                            ),
+                                            onPressed: () =>
+                                                prefs.toggleSidebar(),
+                                          )
+                                        : null,
+                                    onOpenSettings: () => setState(
+                                      () => _section =
+                                          _DesktopNavSection.settings,
+                                    ),
+                                  ),
+                              },
                             ),
 
-                            // 4. Collapsible Right Context Inspector (wide displays)
+                            // 4. Context-Aware Right Inspector Pane
                             if (canShowInspector)
-                              DesktopInspectorPane(
-                                state: st,
-                                onClose: () =>
-                                    unawaited(prefs.setInspectorVisible(false)),
-                                onOpenSettings: () =>
-                                    setState(() => _showingSettings = true),
-                              ),
+                              _section == _DesktopNavSection.groups
+                                  ? DesktopGroupInspectorPane(
+                                      state: st,
+                                      onClose: () => unawaited(
+                                        prefs.setInspectorVisible(false),
+                                      ),
+                                      onEditGroup: () {
+                                        final active =
+                                            st.activeGroupDetail?.room;
+                                        if (active != null) {
+                                          unawaited(
+                                            _openCreateGroup(existing: active),
+                                          );
+                                        }
+                                      },
+                                      onOpenSettings: () => setState(
+                                        () => _section =
+                                            _DesktopNavSection.settings,
+                                      ),
+                                    )
+                                  : DesktopInspectorPane(
+                                      state: st,
+                                      onClose: () => unawaited(
+                                        prefs.setInspectorVisible(false),
+                                      ),
+                                      onOpenSettings: () => setState(
+                                        () => _section =
+                                            _DesktopNavSection.settings,
+                                      ),
+                                      onOpenGroupWorkspace: () =>
+                                          unawaited(_openGroupWorkspace()),
+                                    ),
                           ],
                         ),
                         if (_activeNotice != null)
@@ -567,7 +695,7 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                                 final sid = _activeNotice?.sessionId;
                                 setState(() {
                                   _activeNotice = null;
-                                  _showingSettings = false;
+                                  _section = _DesktopNavSection.threads;
                                 });
                                 if (sid != null && sid.isNotEmpty) {
                                   unawaited(st.openSessionById(sid));
@@ -597,6 +725,7 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
     required DesktopPreferences prefs,
     required Color accent,
     required int pendingApprovalsCount,
+    required int runningGroupsCount,
   }) {
     final isMac = Platform.isMacOS;
     final topInset = isMac ? 38.0 : 12.0;
@@ -608,38 +737,30 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
         children: [
           SizedBox(height: topInset),
           _RailDestination(
-            icon: !_showingSettings
+            icon: _section == _DesktopNavSection.threads
                 ? CupertinoIcons.chat_bubble_2_fill
                 : CupertinoIcons.chat_bubble_2,
             label: 'Phiên',
-            tooltip: 'Phiên làm việc AI',
-            selected: !_showingSettings,
+            tooltip: 'Phiên làm việc 1-1 trên từng máy',
+            selected: _section == _DesktopNavSection.threads,
             badgeCount: pendingApprovalsCount,
             onTap: () {
-              setState(() => _showingSettings = false);
+              setState(() => _section = _DesktopNavSection.threads);
               if (!prefs.sidebarVisible) {
                 unawaited(prefs.setSidebarVisible(true));
               }
             },
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 6),
           _RailDestination(
             icon: CupertinoIcons.person_3_fill,
             label: 'Nhóm AI',
-            tooltip: 'Phòng Nhóm AI đa máy (War Room)',
-            selected: false,
-            badgeCount: st.groupRooms.isNotEmpty ? 0 : 0,
-            onTap: () => showGroupWarRoomSheet(context, state: st),
+            tooltip: 'Nhóm AI đa máy & Tự động hỗ trợ biên dịch chéo',
+            selected: _section == _DesktopNavSection.groups,
+            badgeCount: runningGroupsCount,
+            onTap: () => unawaited(_openGroupWorkspace()),
           ),
-          const SizedBox(height: 4),
-          _RailDestination(
-            icon: CupertinoIcons.circle_grid_hex_fill,
-            label: 'Fleet',
-            tooltip: 'Cụm máy & Quyền kết hợp đa máy',
-            selected: false,
-            onTap: () => showFleetClustersSheet(context, state: st),
-          ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 6),
           _RailDestination(
             icon: CupertinoIcons.waveform_circle_fill,
             label: 'Giọng nói',
@@ -647,15 +768,16 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
             selected: false,
             onTap: () => showVoiceConversationSheet(context, state: st),
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 6),
           _RailDestination(
-            icon: _showingSettings
-                ? CupertinoIcons.desktopcomputer
-                : CupertinoIcons.desktopcomputer,
+            icon: CupertinoIcons.desktopcomputer,
             label: 'Máy chủ',
-            tooltip: 'Máy chủ & Cài đặt Desktop',
-            selected: _showingSettings,
-            onTap: () => setState(() => _showingSettings = true),
+            tooltip: 'Máy chủ, Quyền phối hợp & Cài đặt Desktop',
+            selected: _section == _DesktopNavSection.settings,
+            onTap: () {
+              setState(() => _section = _DesktopNavSection.settings);
+              unawaited(st.refreshFleetOverview(silent: true));
+            },
           ),
           const Spacer(),
           // User Sync Avatar button
@@ -751,7 +873,267 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
     );
   }
 
-  Widget _buildSidebar(
+  /// Sidebar view when the user is in the "Nhóm AI" workspace — mirrors the
+  /// exact visual polish of the Sessions sidebar so groups feel first-class.
+  Widget _buildGroupsSidebar(
+    BuildContext context, {
+    required AgentState st,
+    required DesktopPreferences prefs,
+    required Color accent,
+  }) {
+    final isMac = Platform.isMacOS;
+    final mod = isMac ? '⌘' : 'Ctrl+';
+    final topPad = isMac ? 30.0 : 12.0;
+    final q = _query.trim().toLowerCase();
+    final filteredRooms = st.groupRooms.where((r) {
+      if (q.isEmpty) return true;
+      return r.name.toLowerCase().contains(q) ||
+          r.dispatchModeLabel.toLowerCase().contains(q);
+    }).toList();
+    final activeRoomId = st.activeGroupDetail?.room.roomId;
+
+    return Container(
+      color: T3Colors.sidebar(context),
+      child: Column(
+        children: [
+          Padding(
+            padding: EdgeInsets.fromLTRB(14, topPad, 10, 8),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Nhóm AI đa máy',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.2,
+                          color: T3Colors.ink(context),
+                        ),
+                      ),
+                      Text(
+                        '${st.groupRooms.length} nhóm · Tự hỗ trợ biên dịch',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: T3Colors.inkSecondary(context),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Tooltip(
+                  message: 'Tạo Nhóm AI mới (${mod}N)',
+                  child: Material(
+                    color: accent,
+                    borderRadius: BorderRadius.circular(10),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: () => unawaited(_openCreateGroup()),
+                      child: SizedBox(
+                        width: 34,
+                        height: 34,
+                        child: Icon(
+                          CupertinoIcons.plus,
+                          size: 17,
+                          color: T3Colors.onAccent(context),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          // Filter Groups input
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+            child: TextField(
+              controller: _searchCtrl,
+              focusNode: _searchFocus,
+              onChanged: (v) => setState(() => _query = v),
+              style: TextStyle(fontSize: 13, color: T3Colors.ink(context)),
+              decoration: InputDecoration(
+                isDense: true,
+                filled: true,
+                fillColor: T3Colors.elevated(context),
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                hintText: 'Lọc Nhóm AI…',
+                hintStyle: TextStyle(
+                  fontSize: 12.5,
+                  color: T3Colors.inkMuted(context),
+                ),
+                prefixIcon: Icon(
+                  CupertinoIcons.search,
+                  size: 14,
+                  color: T3Colors.inkMuted(context),
+                ),
+                prefixIconConstraints: const BoxConstraints(minWidth: 32),
+                suffixIcon: _query.isNotEmpty
+                    ? IconButton(
+                        tooltip: 'Xóa bộ lọc',
+                        icon: Icon(
+                          CupertinoIcons.clear_circled_solid,
+                          size: 14,
+                          color: T3Colors.inkMuted(context),
+                        ),
+                        onPressed: () {
+                          _searchCtrl.clear();
+                          setState(() => _query = '');
+                        },
+                      )
+                    : Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(6),
+                          onTap: _openCommandPalette,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: T3Colors.surface(context),
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(
+                                color: T3Colors.border(context),
+                                width: 0.75,
+                              ),
+                            ),
+                            child: Text(
+                              '${mod}K',
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w600,
+                                color: T3Colors.inkSecondary(context),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                suffixIconConstraints: const BoxConstraints(minHeight: 24),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  borderSide: BorderSide.none,
+                ),
+              ),
+            ),
+          ),
+
+          // Utility row: Refresh & Collapse Sidebar
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 8, 8),
+            child: Row(
+              children: [
+                Text(
+                  'DANH SÁCH NHÓM',
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.65,
+                    color: T3Colors.inkMuted(context),
+                  ),
+                ),
+                const Spacer(),
+                IconButton(
+                  tooltip: 'Làm mới danh sách Nhóm',
+                  visualDensity: VisualDensity.compact,
+                  constraints:
+                      const BoxConstraints(minWidth: 28, minHeight: 28),
+                  padding: EdgeInsets.zero,
+                  onPressed: () {
+                    unawaited(st.refreshGroupRooms());
+                    unawaited(st.refreshFleetOverview(silent: true));
+                  },
+                  icon: Icon(
+                    CupertinoIcons.refresh,
+                    size: 14.5,
+                    color: T3Colors.inkSecondary(context),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Ẩn thanh bên (${mod}B)',
+                  visualDensity: VisualDensity.compact,
+                  constraints:
+                      const BoxConstraints(minWidth: 28, minHeight: 28),
+                  padding: EdgeInsets.zero,
+                  onPressed: () => prefs.toggleSidebar(),
+                  icon: Icon(
+                    CupertinoIcons.sidebar_left,
+                    size: 15,
+                    color: T3Colors.inkSecondary(context),
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          Divider(height: 1, color: T3Colors.border(context)),
+
+          Expanded(
+            child: filteredRooms.isEmpty
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            CupertinoIcons.person_3,
+                            size: 28,
+                            color: T3Colors.inkMuted(context),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            _query.isNotEmpty
+                                ? 'Không tìm thấy Nhóm khớp bộ lọc'
+                                : 'Chưa có Nhóm AI nào',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: T3Colors.ink(context),
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          FilledButton.tonalIcon(
+                            onPressed: () => unawaited(_openCreateGroup()),
+                            icon: const Icon(CupertinoIcons.plus, size: 14),
+                            label: const Text('Tạo Nhóm AI mới'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                : ListView.builder(
+                    padding: const EdgeInsets.fromLTRB(8, 8, 8, 20),
+                    itemCount: filteredRooms.length,
+                    itemBuilder: (_, idx) {
+                      final r = filteredRooms[idx];
+                      return _DesktopGroupTile(
+                        room: r,
+                        isActive: r.roomId == activeRoomId,
+                        onTap: () => unawaited(st.openGroupRoom(r.roomId)),
+                        onEdit: () => unawaited(_openCreateGroup(existing: r)),
+                        onDelete: () => unawaited(st.deleteGroupRoom(r.roomId)),
+                      );
+                    },
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSessionsSidebar(
     BuildContext context, {
     required AgentState st,
     required DesktopPreferences prefs,
@@ -769,7 +1151,7 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
       color: T3Colors.sidebar(context),
       child: Column(
         children: [
-          // Row 1: Compact Machine Selector + Primary New Thread CTA + Sync
+          // Row 1: Compact Machine Selector + Primary New Thread CTA
           Padding(
             padding: EdgeInsets.fromLTRB(12, topPad, 10, 8),
             child: Row(
@@ -1019,7 +1401,8 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
               padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
               child: InkWell(
                 borderRadius: BorderRadius.circular(10),
-                onTap: () => setState(() => _showingSettings = true),
+                onTap: () =>
+                    setState(() => _section = _DesktopNavSection.settings),
                 child: Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 10,
@@ -1117,11 +1500,13 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                           for (final s in bucket.$2)
                             _DesktopSessionTile(
                               session: s,
-                              isActive: !_showingSettings &&
+                              isActive: _section == _DesktopNavSection.threads &&
                                   st.activeSession?.sessionId == s.sessionId,
                               showProject: true,
                               onTap: () {
-                                setState(() => _showingSettings = false);
+                                setState(
+                                  () => _section = _DesktopNavSection.threads,
+                                );
                                 unawaited(st.openSession(s));
                               },
                               onDelete: () => st.deleteSession(s),
@@ -1239,13 +1624,15 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                                     for (final s in group.sessions)
                                       _DesktopSessionTile(
                                         session: s,
-                                        isActive: !_showingSettings &&
+                                        isActive: _section ==
+                                                _DesktopNavSection.threads &&
                                             st.activeSession?.sessionId ==
                                                 s.sessionId,
                                         showProject: false,
                                         onTap: () {
                                           setState(
-                                            () => _showingSettings = false,
+                                            () => _section =
+                                                _DesktopNavSection.threads,
                                           );
                                           unawaited(st.openSession(s));
                                         },
@@ -1260,6 +1647,139 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                   ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _DesktopGroupTile extends StatefulWidget {
+  const _DesktopGroupTile({
+    required this.room,
+    required this.isActive,
+    required this.onTap,
+    required this.onEdit,
+    required this.onDelete,
+  });
+
+  final AgentGroupRoom room;
+  final bool isActive;
+  final VoidCallback onTap;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+
+  @override
+  State<_DesktopGroupTile> createState() => _DesktopGroupTileState();
+}
+
+class _DesktopGroupTileState extends State<_DesktopGroupTile> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final r = widget.room;
+    final accent = T3Colors.accent(context);
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: widget.onTap,
+        child: Container(
+          margin: const EdgeInsets.symmetric(vertical: 1.5),
+          padding: const EdgeInsets.fromLTRB(8, 9, 8, 9),
+          decoration: BoxDecoration(
+            color: widget.isActive
+                ? T3Colors.activeWash(context)
+                : (_hovered ? T3Colors.hoverWash(context) : Colors.transparent),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 3,
+                height: 28,
+                margin: const EdgeInsets.only(right: 8),
+                decoration: BoxDecoration(
+                  color: widget.isActive ? accent : Colors.transparent,
+                  borderRadius: BorderRadius.circular(99),
+                ),
+              ),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        if (r.isRunning) ...[
+                          Icon(
+                            CupertinoIcons.bolt_fill,
+                            size: 11,
+                            color: T3Colors.amberOf(context),
+                          ),
+                          const SizedBox(width: 4),
+                        ],
+                        Expanded(
+                          child: Text(
+                            r.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: widget.isActive
+                                  ? FontWeight.w700
+                                  : FontWeight.w600,
+                              color: T3Colors.ink(context),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${r.memberMachineIds.length} máy · ${r.dispatchModeLabel}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: r.isRunning
+                            ? T3Colors.amberOf(context)
+                            : T3Colors.inkSecondary(context),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (_hovered) ...[
+                IconButton(
+                  tooltip: 'Sửa Nhóm',
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  constraints:
+                      const BoxConstraints(minWidth: 24, minHeight: 24),
+                  onPressed: widget.onEdit,
+                  icon: Icon(
+                    CupertinoIcons.pencil,
+                    size: 13,
+                    color: T3Colors.inkMuted(context),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Xóa Nhóm',
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  constraints:
+                      const BoxConstraints(minWidth: 24, minHeight: 24),
+                  onPressed: widget.onDelete,
+                  icon: Icon(
+                    CupertinoIcons.trash,
+                    size: 13,
+                    color: T3Colors.inkMuted(context),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -1422,7 +1942,6 @@ class _DesktopSessionTileState extends State<_DesktopSessionTile> {
           ),
           child: Row(
             children: [
-              // Subtle vertical active indicator (`split-views.md › Best practices`)
               Container(
                 width: 3,
                 height: 28,

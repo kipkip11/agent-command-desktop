@@ -3347,8 +3347,33 @@ class AgentState extends ChangeNotifier {
       engine: engine,
     );
     await refreshGroupRooms(silent: true);
+    await refreshFleetOverview(silent: true);
     await openGroupRoom(created.roomId, silent: true);
     return created;
+  }
+
+  Future<AgentGroupRoom> updateGroupRoom(
+    String roomId, {
+    String? name,
+    List<String>? memberMachineIds,
+    String? leadMachineId,
+    String? dispatchMode,
+    String? engine,
+  }) async {
+    final updated = await _client.updateGroupRoom(
+      roomId,
+      name: name,
+      memberMachineIds: memberMachineIds,
+      leadMachineId: leadMachineId,
+      dispatchMode: dispatchMode,
+      engine: engine,
+    );
+    await refreshGroupRooms(silent: true);
+    await refreshFleetOverview(silent: true);
+    if (_activeGroupDetail?.room.roomId == roomId) {
+      await openGroupRoom(roomId, silent: true);
+    }
+    return updated;
   }
 
   Future<void> deleteGroupRoom(String roomId) async {
@@ -3357,6 +3382,7 @@ class AgentState extends ChangeNotifier {
       _activeGroupDetail = null;
     }
     await refreshGroupRooms(silent: true);
+    await refreshFleetOverview(silent: true);
   }
 
   Future<void> sendGroupMessage(String roomId, String text) async {

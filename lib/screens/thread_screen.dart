@@ -25,6 +25,7 @@ class ThreadScreen extends StatefulWidget {
     this.inspectorOpen = false,
     this.onToggleInspector,
     this.onOpenCommandPalette,
+    this.onOpenGroupWorkspace,
   });
 
   final AgentState state;
@@ -35,6 +36,7 @@ class ThreadScreen extends StatefulWidget {
   final bool inspectorOpen;
   final VoidCallback? onToggleInspector;
   final VoidCallback? onOpenCommandPalette;
+  final VoidCallback? onOpenGroupWorkspace;
 
   @override
   State<ThreadScreen> createState() => _ThreadScreenState();
@@ -537,9 +539,15 @@ class _ThreadScreenState extends State<ThreadScreen> {
       (
         icon: CupertinoIcons.person_3_fill,
         color: accent,
-        title: 'Phòng Nhóm AI đa máy',
+        title: 'Nhóm AI đa máy',
         desc: 'Giao 1 việc lớn cho nhiều máy Mac & Windows phối hợp xử lý',
-        onTap: () => showGroupWarRoomSheet(context, state: st),
+        onTap: () {
+          if (widget.onOpenGroupWorkspace != null) {
+            widget.onOpenGroupWorkspace!();
+          } else {
+            unawaited(showGroupWarRoomSheet(context, state: st));
+          }
+        },
       ),
     ];
 
