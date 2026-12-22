@@ -1,0 +1,104 @@
+import 'dart:io';
+
+import 'package:agent_command_desktop/core/desktop_preferences.dart';
+import 'package:agent_command_desktop/core/desktop_storage.dart';
+import 'package:agent_command_desktop/core/local_gateway_discovery.dart';
+import 'package:agent_command_desktop/main.dart';
+import 'package:agent_command_desktop/models/agent_models.dart';
+import 'package:agent_command_desktop/services/agent_state.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() {
+  group('Desktop core utilities', () {
+    test('DesktopTokenStorage reads, writes, and deletes tokens', () async {
+      final tempDir = await Directory.systemTemp.createTemp('agent_cmd_test_');
+      try {
+        final file = File('${tempDir.path}/tokens.json');
+        final storage = DesktopTokenStorage(overrideFile: file);
+
+        expect(await storage.read(key: 'host_1'), isNull);
+        await storage.write(key: 'host_1', value: 'secret-token-123');
+        expect(await storage.read(key: 'host_1'), 'secret-token-123');
+
+        // Re-read from a fresh instance to confirm disk persistence
+        final storage2 = DesktopTokenStorage(overrideFile: file);
+        expect(await storage2.read(key: 'host_1'), 'secret-token-123');
+
+        await storage2.delete(key: 'host_1');
+        expect(await storage2.read(key: 'host_1'), isNull);
+      } finally {
+        await tempDir.delete(recursive: true);
+      }
+    });
+
+    test('LocalGatewayDiscovery parses gateway.env lines cleanly', () {
+      const sample = '''
+# Comment line
+export GATEWAY_PORT="8765"
+GATEWAY_API_TOKEN='tok_abc_123'
+PUBLIC_TUNNEL_URL=https://agent.hoangquoc.click/
+HOST_DISPLAY_NAME="Mac mini Pro"
+''';
+      final parsed = LocalGatewayDiscovery.parseEnvContent(sample);
+      expect(parsed['GATEWAY_PORT'], '8765');
+      expect(parsed['GATEWAY_API_TOKEN'], 'tok_abc_123');
+      expect(parsed['PUBLIC_TUNNEL_URL'], 'https://agent.hoangquoc.click/');
+      expect(parsed['HOST_DISPLAY_NAME'], 'Mac mini Pro');
+    });
+
+    test('AgentPairingPayload parses agentcmd:// URI and JSON', () {
+      final fromUri = AgentPairingPayload.parse(
+        'agentcmd://pair?url=https://agent.hoangquoc.click/&token=my_tok',
+      );
+      expect(fromUri, isNotNull);
+      expect(fromUri!.url, 'https://agent.hoangquoc.click');
+      expect(fromUri.token, 'my_tok');
+
+      final fromJson = AgentPairingPayload.parse(
+        '{"url":"http://127.0.0.1:8765/","token":"local_tok"}',
+      );
+      expect(fromJson, isNotNull);
+      expect(fromJson!.url, 'http://127.0.0.1:8765');
+      expect(fromJson.token, 'local_tok');
+    });
+  });
+
+  group('Desktop UI smoke tests', () {
+    testWidgets('AgentCommandDesktopApp renders cleanly at 1280x820 and 900x620',
+        (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final state = AgentState();
+      final prefs = DesktopPreferences();
+      addTearDown(state.dispose);
+      addTearDown(prefs.dispose);
+
+      tester.view.physicalSize = const Size(1280, 820);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        AgentCommandDesktopApp(initialState: state, initialPrefs: prefs),
+      );
+      await tester.pump();
+
+      expect(find.text('Máy chủ'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      // Resize down to minimum desktop window dimensions and switch to dark mode
+      await prefs.setThemeMode(ThemeMode.dark);
+      tester.view.physicalSize = const Size(900, 620);
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(tester.takeException(), isNull);
+
+      // Switch to Settings & Hosts view and confirm zero overflow
+      await tester.tap(find.text('Máy chủ'));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('Máy chủ & Cài đặt Desktop'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  });
+}

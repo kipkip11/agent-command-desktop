@@ -1,0 +1,29 @@
+import Cocoa
+import FlutterMacOS
+
+class MainFlutterWindow: NSWindow {
+  override func awakeFromNib() {
+    let flutterViewController = FlutterViewController()
+    self.contentViewController = flutterViewController
+
+    let defaultSize = NSSize(width: 1280, height: 820)
+    self.minSize = NSSize(width: 900, height: 620)
+    self.title = "Agent Command"
+    self.titleVisibility = .visible
+
+    if let screenFrame = NSScreen.main?.visibleFrame {
+      let width = min(defaultSize.width, screenFrame.width - 48)
+      let height = min(defaultSize.height, screenFrame.height - 48)
+      let originX = screenFrame.origin.x + (screenFrame.width - width) / 2.0
+      let originY = screenFrame.origin.y + (screenFrame.height - height) / 2.0
+      self.setFrame(NSRect(x: originX, y: originY, width: width, height: height), display: true)
+    } else {
+      self.setContentSize(defaultSize)
+      self.center()
+    }
+
+    RegisterGeneratedPlugins(registry: flutterViewController)
+
+    super.awakeFromNib()
+  }
+}

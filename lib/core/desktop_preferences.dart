@@ -1,0 +1,98 @@
+import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// Persists desktop-specific UI preferences: ThemeMode, resizable sidebar width,
+/// sidebar visibility, and Enter-to-send composer behavior.
+class DesktopPreferences extends ChangeNotifier {
+  static const String _prefThemeKey = 'agent_desktop_theme_mode_v1';
+  static const String _prefSidebarWidthKey = 'agent_desktop_sidebar_width_v1';
+  static const String _prefSidebarVisibleKey = 'agent_desktop_sidebar_visible_v1';
+  static const String _prefSendOnEnterKey = 'agent_desktop_send_on_enter_v1';
+
+  ThemeMode _themeMode = ThemeMode.system;
+  double _sidebarWidth = 316;
+  bool _sidebarVisible = true;
+  bool _sendOnEnter = true;
+
+  ThemeMode get themeMode => _themeMode;
+  double get sidebarWidth => _sidebarWidth;
+  bool get sidebarVisible => _sidebarVisible;
+  bool get sendOnEnter => _sendOnEnter;
+
+  Future<void> load() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final rawTheme = prefs.getString(_prefThemeKey);
+      _themeMode = switch (rawTheme) {
+        'light' => ThemeMode.light,
+        'dark' => ThemeMode.dark,
+        _ => ThemeMode.system,
+      };
+      final width = prefs.getDouble(_prefSidebarWidthKey);
+      if (width != null) {
+        _sidebarWidth = width.clamp(240.0, 440.0);
+      }
+      _sidebarVisible = prefs.getBool(_prefSidebarVisibleKey) ?? true;
+      _sendOnEnter = prefs.getBool(_prefSendOnEnterKey) ?? true;
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  Future<void> setThemeMode(ThemeMode mode) async {
+    if (_themeMode == mode) return;
+    _themeMode = mode;
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final value = switch (mode) {
+        ThemeMode.light => 'light',
+        ThemeMode.dark => 'dark',
+        ThemeMode.system => 'system',
+      };
+      await prefs.setString(_prefThemeKey, value);
+    } catch (_) {}
+  }
+
+  void updateSidebarWidthLive(double width) {
+    final clamped = width.clamp(240.0, 440.0);
+    if ((clamped - _sidebarWidth).abs() < 0.5) return;
+    _sidebarWidth = clamped;
+    notifyListeners();
+  }
+
+  Future<void> persistSidebarWidth() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setDouble(_prefSidebarWidthKey, _sidebarWidth);
+    } catch (_) {}
+  }
+
+  Future<void> toggleSidebar() async {
+    _sidebarVisible = !_sidebarVisible;
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_prefSidebarVisibleKey, _sidebarVisible);
+    } catch (_) {}
+  }
+
+  Future<void> setSidebarVisible(bool visible) async {
+    if (_sidebarVisible == visible) return;
+    _sidebarVisible = visible;
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_prefSidebarVisibleKey, _sidebarVisible);
+    } catch (_) {}
+  }
+
+  Future<void> setSendOnEnter(bool value) async {
+    if (_sendOnEnter == value) return;
+    _sendOnEnter = value;
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_prefSendOnEnterKey, value);
+    } catch (_) {}
+  }
+}

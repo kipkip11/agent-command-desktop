@@ -1,0 +1,775 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:http/http.dart' as http;
+
+import '../models/agent_models.dart';
+
+class AgentGatewayException implements Exception {
+  const AgentGatewayException(this.message, {this.statusCode});
+
+  final String message;
+  final int? statusCode;
+
+  @override
+  String toString() => message;
+}
+
+class AgentGatewayClient {
+  AgentGatewayClient({
+    required String baseUrl,
+    required String token,
+    http.Client? httpClient,
+  })  : _baseUrl = AgentPairingPayload.normalizeBaseUrl(baseUrl),
+        _token = token.trim(),
+        _http = httpClient ?? http.Client();
+
+  String _baseUrl;
+  String _token;
+  final http.Client _http;
+
+  String get baseUrl => _baseUrl;
+  String get token => _token;
+
+  void updateCredentials({required String baseUrl, required String token}) {
+    _baseUrl = AgentPairingPayload.normalizeBaseUrl(baseUrl);
+    _token = token.trim();
+  }
+
+  Map<String, String> _headers({bool jsonBody = false}) => {
+        if (_token.isNotEmpty) 'Authorization': 'Bearer $_token',
+        if (jsonBody) 'Content-Type': 'application/json',
+        'Accept-Encoding': 'gzip',
+      };
+
+  Uri _buildUri(String path, [Map<String, String>? query]) {
+    if (_baseUrl.isEmpty) {
+      throw const AgentGatewayException('Chưa cấu hình URL Gateway.');
+    }
+    final parsed = Uri.tryParse('$_baseUrl$path');
+    if (parsed == null || !parsed.hasScheme) {
+      throw const AgentGatewayException('URL Gateway không hợp lệ.');
+    }
+    return query == null || query.isEmpty
+        ? parsed
+        : parsed.replace(queryParameters: query);
+  }
+
+  Future<bool> healthCheck() async {
+    try {
+      final resp = await _http
+          .get(_buildUri('/health'))
+          .timeout(const Duration(seconds: 8));
+      if (resp.statusCode != 200) return false;
+      final data = jsonDecode(utf8.decode(resp.bodyBytes));
+      return data is Map<String, dynamic> && data['ok'] == true;
+    } on SocketException catch (e) {
+      throw AgentGatewayException(_formatSocketError(e));
+    } on http.ClientException catch (e) {
+      throw AgentGatewayException(_formatClientError(e));
+    } on TimeoutException {
+      throw AgentGatewayException('Kết nối tới $_baseUrl bị quá thời gian (timeout).');
+    }
+  }
+
+  Future<AgentHostInfo?> fetchHostInfo() async {
+    try {
+      final data = await _getJson('/v1/host');
+      return AgentHostInfo.fromJson(data);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Resolves root Hub URL when currently pointing at `/relay/m/<id>` so discovery still works.
+  static String hubRootFromUrl(String url) {
+    final normalized = AgentPairingPayload.normalizeBaseUrl(url);
+    final idx = normalized.indexOf('/relay/m/');
+    return idx >= 0 ? normalized.substring(0, idx) : normalized;
+  }
+
+  /// Extracts `<id>` from a relay URL (`.../relay/m/<id>`), or returns null for direct hosts.
+  static String? relayMachineIdFromUrl(String url) {
+    final normalized = AgentPairingPayload.normalizeBaseUrl(url);
+    const marker = '/relay/m/';
+    final idx = normalized.indexOf(marker);
+    if (idx < 0) return null;
+    final rest = normalized.substring(idx + marker.length);
+    final slash = rest.indexOf('/');
+    final id = (slash >= 0 ? rest.substring(0, slash) : rest).trim();
+    return id.isEmpty ? null : id;
+  }
+
+  Future<bool> renameHostAtUrl({
+    required String targetUrl,
+    required String token,
+    required String name,
+  }) async {
+    final normalized = AgentPairingPayload.normalizeBaseUrl(targetUrl);
+    if (normalized.isEmpty) return false;
+    final relayId = relayMachineIdFromUrl(normalized);
+    final endpoint = relayId != null
+        ? '${hubRootFromUrl(normalized)}/v1/relay/machines/$relayId/name'
+        : '$normalized/v1/host/name';
+    final uri = Uri.tryParse(endpoint);
+    if (uri == null || !uri.hasScheme) return false;
+    final trimmedTok = token.trim();
+    try {
+      final resp = await _http
+          .put(
+            uri,
+            headers: {
+              if (trimmedTok.isNotEmpty) 'Authorization': 'Bearer $trimmedTok',
+              'Content-Type': 'application/json',
+              'Accept-Encoding': 'gzip',
+            },
+            body: jsonEncode({'name': name.trim()}),
+          )
+          .timeout(const Duration(seconds: 10));
+      return resp.statusCode >= 200 && resp.statusCode < 300;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> renameRelayMachine({
+    required String machineId,
+    required String name,
+  }) async {
+    final hubRoot = hubRootFromUrl(_baseUrl);
+    final mid = machineId.trim();
+    if (hubRoot.isEmpty || mid.isEmpty) return false;
+    final uri = Uri.tryParse('$hubRoot/v1/relay/machines/$mid/name');
+    if (uri == null || !uri.hasScheme) return false;
+    try {
+      final resp = await _http
+          .put(
+            uri,
+            headers: _headers(jsonBody: true),
+            body: jsonEncode({'name': name.trim()}),
+          )
+          .timeout(const Duration(seconds: 10));
+      return resp.statusCode >= 200 && resp.statusCode < 300;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<List<AgentRelayMachine>> fetchRelayMachines() async {
+    try {
+      final hubRoot = hubRootFromUrl(_baseUrl);
+      if (hubRoot.isEmpty) return const [];
+      final resp = await _http
+          .get(Uri.parse('$hubRoot/v1/relay/machines'), headers: _headers())
+          .timeout(const Duration(seconds: 8));
+      if (resp.statusCode != 200) return const [];
+      final data = jsonDecode(utf8.decode(resp.bodyBytes));
+      if (data is! Map<String, dynamic>) return const [];
+      final raw = (data['machines'] as List?) ?? const [];
+      return raw
+          .whereType<Map<String, dynamic>>()
+          .map(AgentRelayMachine.fromJson)
+          .where((m) => m.machineId.isNotEmpty)
+          .toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<List<AgentEngineStatus>> fetchEngines() async {
+    final data = await _getJson('/v1/engines');
+    final raw = (data['engines'] as List?) ?? const [];
+    return raw
+        .whereType<Map<String, dynamic>>()
+        .map(AgentEngineStatus.fromJson)
+        .toList();
+  }
+
+  Future<AgentBootstrapPayload?> fetchBootstrap({int limit = 80}) async {
+    try {
+      final data = await _getJson('/v1/bootstrap', query: {'limit': '$limit'});
+      if (data['ok'] != true || data['engines'] is! List) return null;
+      return AgentBootstrapPayload.fromJson(data);
+    } on AgentGatewayException catch (e) {
+      if (e.statusCode == 404 || e.statusCode == 405) return null;
+      rethrow;
+    }
+  }
+
+  Future<List<AgentEngineQuota>> fetchQuotas({
+    AgentEngineId? engine,
+    String? sessionId,
+    String? profile,
+    bool refresh = false,
+  }) async {
+    try {
+      final query = <String, String>{
+        if (engine != null) 'engine': engine.value,
+        if (sessionId != null && sessionId.isNotEmpty) 'session_id': sessionId,
+        if (profile != null && profile.isNotEmpty) 'profile': profile,
+        if (refresh) 'refresh': 'true',
+      };
+      final data = await _getJson('/v1/quota', query: query);
+      final raw = (data['quotas'] as List?) ?? const [];
+      return raw
+          .whereType<Map<String, dynamic>>()
+          .map(AgentEngineQuota.fromJson)
+          .toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<AgentEngineStatus?> reconnectEngine(AgentEngineId engine) async {
+    final data = await _postJson('/v1/engines/${engine.value}/reconnect');
+    final raw = data['engine'];
+    if (raw is Map<String, dynamic>) {
+      return AgentEngineStatus.fromJson(raw);
+    }
+    return null;
+  }
+
+  Future<(String, List<AntigravityProfileInfo>)?> fetchAntigravityProfiles() async {
+    try {
+      final data = await _getJson('/v1/antigravity/profiles');
+      if (data['profiles'] is! List) return null;
+      final activeId = (data['active_profile_id'] ?? 'default').toString();
+      final list = ((data['profiles'] as List?) ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(AntigravityProfileInfo.fromJson)
+          .toList();
+      return (activeId, list);
+    } on AgentGatewayException catch (e) {
+      if (e.statusCode == 404 || e.statusCode == 405) return null;
+      rethrow;
+    }
+  }
+
+  Future<(AntigravityProfileInfo?, String, List<AntigravityProfileInfo>)>
+      createAntigravityProfile(String name) async {
+    final data = await _postJson(
+      '/v1/antigravity/profiles',
+      body: {'name': name.trim()},
+    );
+    final created = data['profile'] is Map<String, dynamic>
+        ? AntigravityProfileInfo.fromJson(data['profile'] as Map<String, dynamic>)
+        : null;
+    final activeId = (data['active_profile_id'] ?? 'default').toString();
+    final list = ((data['profiles'] as List?) ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(AntigravityProfileInfo.fromJson)
+        .toList();
+    return (created, activeId, list);
+  }
+
+  Future<(AgentEngineStatus?, String, List<AntigravityProfileInfo>)>
+      activateAntigravityProfile(String profileId) async {
+    final data = await _postJson('/v1/antigravity/profiles/$profileId/activate');
+    final eng = data['engine'] is Map<String, dynamic>
+        ? AgentEngineStatus.fromJson(data['engine'] as Map<String, dynamic>)
+        : null;
+    final activeId = (data['active_profile_id'] ?? profileId).toString();
+    final list = ((data['profiles'] as List?) ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(AntigravityProfileInfo.fromJson)
+        .toList();
+    return (eng, activeId, list);
+  }
+
+  Future<(AgentEngineStatus?, String, List<AntigravityProfileInfo>)>
+      deleteAntigravityProfile(String profileId) async {
+    final data = await _deleteJson('/v1/antigravity/profiles/$profileId');
+    final eng = data['engine'] is Map<String, dynamic>
+        ? AgentEngineStatus.fromJson(data['engine'] as Map<String, dynamic>)
+        : null;
+    final activeId = (data['active_profile_id'] ?? 'default').toString();
+    final list = ((data['profiles'] as List?) ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(AntigravityProfileInfo.fromJson)
+        .toList();
+    return (eng, activeId, list);
+  }
+
+  Future<AntigravityLoginFlow> startAntigravityLogin(String profileId) async {
+    final data = await _postJson('/v1/antigravity/profiles/$profileId/login/start');
+    return AntigravityLoginFlow.fromJson(data);
+  }
+
+  Future<(AgentEngineStatus?, String, List<AntigravityProfileInfo>)>
+      completeAntigravityLogin({
+    required String profileId,
+    required String flowId,
+    required String code,
+  }) async {
+    final data = await _postJson(
+      '/v1/antigravity/profiles/$profileId/login/complete',
+      body: {'flow_id': flowId, 'code': code.trim()},
+    );
+    final eng = data['engine'] is Map<String, dynamic>
+        ? AgentEngineStatus.fromJson(data['engine'] as Map<String, dynamic>)
+        : null;
+    final activeId = (data['active_profile_id'] ?? profileId).toString();
+    final list = ((data['profiles'] as List?) ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(AntigravityProfileInfo.fromJson)
+        .toList();
+    return (eng, activeId, list);
+  }
+
+  Future<void> cancelAntigravityLogin(String flowId) async {
+    try {
+      await _postJson(
+        '/v1/antigravity/profiles/login/cancel',
+        body: {'flow_id': flowId},
+      );
+    } catch (_) {}
+  }
+
+  Future<(AgentEngineStatus?, String, List<AntigravityProfileInfo>)>
+      logoutAntigravityProfile(String profileId) async {
+    final data = await _postJson('/v1/antigravity/profiles/$profileId/logout');
+    final eng = data['engine'] is Map<String, dynamic>
+        ? AgentEngineStatus.fromJson(data['engine'] as Map<String, dynamic>)
+        : null;
+    final activeId = (data['active_profile_id'] ?? 'default').toString();
+    final list = ((data['profiles'] as List?) ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(AntigravityProfileInfo.fromJson)
+        .toList();
+    return (eng, activeId, list);
+  }
+
+  Future<List<AgentWorkspaceInfo>> fetchWorkspaces() async {
+    final data = await _getJson('/v1/workspaces');
+    final raw = (data['workspaces'] as List?) ?? const [];
+    return raw
+        .whereType<Map<String, dynamic>>()
+        .map(AgentWorkspaceInfo.fromJson)
+        .toList();
+  }
+
+  Future<AgentGitStatus?> fetchGitStatus(String cwd) async {
+    if (cwd.trim().isEmpty) return null;
+    try {
+      final data = await _getJson('/v1/workspaces/git', query: {'cwd': cwd});
+      return AgentGitStatus.fromJson(data);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<List<AgentSessionSummary>> fetchSessions({
+    AgentEngineId? engine,
+    String? profile,
+    String? cwd,
+    int limit = 150,
+  }) async {
+    final query = <String, String>{'limit': '$limit'};
+    if (engine != null) query['engine'] = engine.value;
+    if (profile != null && profile.isNotEmpty) query['profile'] = profile;
+    if (cwd != null && cwd.isNotEmpty) query['cwd'] = cwd;
+
+    final data = await _getJson('/v1/sessions', query: query);
+    final raw = (data['sessions'] as List?) ?? const [];
+    return raw
+        .whereType<Map<String, dynamic>>()
+        .map(AgentSessionSummary.fromJson)
+        .toList();
+  }
+
+  Future<List<AgentSessionSummary>> syncAllSessions({String? cwd}) async {
+    final query = <String, String>{};
+    if (cwd != null && cwd.isNotEmpty) query['cwd'] = cwd;
+    final data = await _postJson('/v1/sync', query: query);
+    final raw = (data['sessions'] as List?) ?? const [];
+    return raw
+        .whereType<Map<String, dynamic>>()
+        .map(AgentSessionSummary.fromJson)
+        .toList();
+  }
+
+  Future<void> deleteSession({
+    required AgentEngineId engine,
+    required String sessionId,
+  }) async {
+    await _deleteJson('/v1/sessions/${engine.value}/$sessionId');
+  }
+
+  Future<(AgentSessionSummary, List<AgentModelOption>)> createSession({
+    required AgentEngineId engine,
+    String? cwd,
+    String? title,
+    String? profile,
+    String? model,
+  }) async {
+    final body = <String, dynamic>{
+      'engine': engine.value,
+      if (cwd != null && cwd.isNotEmpty) 'cwd': cwd,
+      if (title != null && title.isNotEmpty) 'title': title,
+      if (profile != null && profile.isNotEmpty) 'profile': profile,
+      if (model != null && model.isNotEmpty) 'model': model,
+    };
+    final data = await _postJson('/v1/sessions', body: body);
+    final session = AgentSessionSummary.fromJson(
+      (data['session'] as Map<String, dynamic>?) ?? const {},
+    );
+    final models = ((data['models'] as List?) ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(AgentModelOption.fromJson)
+        .toList();
+    return (session, models);
+  }
+
+  Future<(List<Map<String, dynamic>>, List<AgentStreamEvent>, int)> fetchMessages({
+    required AgentEngineId engine,
+    required String sessionId,
+    String? profile,
+    int afterSeq = 0,
+    bool includeHistory = true,
+  }) async {
+    final query = <String, String>{
+      'after_seq': '$afterSeq',
+      if (!includeHistory) 'include_history': 'false',
+    };
+    if (profile != null && profile.isNotEmpty) query['profile'] = profile;
+    final data = await _getJson(
+      '/v1/sessions/${engine.value}/$sessionId/messages',
+      query: query,
+    );
+    final history = ((data['history'] as List?) ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .toList();
+    final events = ((data['events'] as List?) ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(AgentStreamEvent.fromJson)
+        .toList();
+    final latestSeq = (data['latest_seq'] as num?)?.toInt() ??
+        (events.isNotEmpty ? events.last.seq : 0);
+    return (history, events, latestSeq);
+  }
+
+  Future<AgentAttachment> uploadAttachment({
+    required AgentEngineId engine,
+    required String sessionId,
+    required String filePath,
+    required String filename,
+    String? cwd,
+  }) async {
+    final query = <String, String>{};
+    if (cwd != null && cwd.isNotEmpty) query['cwd'] = cwd;
+    final uri = _buildUri(
+      '/v1/sessions/${engine.value}/$sessionId/attachments',
+      query,
+    );
+    final req = http.MultipartRequest('POST', uri);
+    req.headers.addAll(_headers());
+    req.files.add(
+      await http.MultipartFile.fromPath('file', filePath, filename: filename),
+    );
+    try {
+      final streamed = await _http.send(req).timeout(const Duration(seconds: 60));
+      final resp = await http.Response.fromStream(streamed);
+      final data = _decodeResponse(resp);
+      final raw = (data['attachment'] as Map<String, dynamic>?) ?? const {};
+      return AgentAttachment.fromJson(raw, localPathOverride: filePath);
+    } on SocketException catch (e) {
+      throw AgentGatewayException(_formatSocketError(e));
+    } on http.ClientException catch (e) {
+      throw AgentGatewayException(_formatClientError(e));
+    } on TimeoutException {
+      throw AgentGatewayException('Tải lên tệp $filename bị quá thời gian.');
+    }
+  }
+
+  Future<void> sendPrompt({
+    required AgentEngineId engine,
+    required String sessionId,
+    required String prompt,
+    String? cwd,
+    String? profile,
+    String? model,
+    List<AgentAttachment> attachments = const [],
+  }) async {
+    final query = <String, String>{};
+    if (cwd != null && cwd.isNotEmpty) query['cwd'] = cwd;
+    if (profile != null && profile.isNotEmpty) query['profile'] = profile;
+
+    await _postJson(
+      '/v1/sessions/${engine.value}/$sessionId/prompt',
+      query: query,
+      body: {
+        'prompt': prompt,
+        if (model != null && model.isNotEmpty) 'model': model,
+        if (attachments.isNotEmpty)
+          'attachments': attachments.map((a) => a.toJson()).toList(),
+      },
+    );
+  }
+
+  Future<void> steer({
+    required AgentEngineId engine,
+    required String sessionId,
+    required String text,
+  }) async {
+    await _postJson(
+      '/v1/sessions/${engine.value}/$sessionId/steer',
+      body: {'text': text},
+    );
+  }
+
+  Future<void> stop({
+    required AgentEngineId engine,
+    required String sessionId,
+  }) async {
+    await _postJson('/v1/sessions/${engine.value}/$sessionId/stop');
+  }
+
+  Future<List<AgentPendingApproval>> fetchApprovals() async {
+    final data = await _getJson('/v1/approvals');
+    final raw = (data['approvals'] as List?) ?? const [];
+    return raw
+        .whereType<Map<String, dynamic>>()
+        .map(AgentPendingApproval.fromJson)
+        .toList();
+  }
+
+  Future<void> respondApproval({
+    required String requestId,
+    required String choice,
+  }) async {
+    await _postJson(
+      '/v1/approvals/$requestId/respond',
+      body: {'request_id': requestId, 'choice': choice},
+    );
+  }
+
+  Future<String?> fetchApprovalMode() async {
+    try {
+      final data = await _getJson('/v1/settings/approval');
+      final mode = data['mode']?.toString();
+      return (mode != null && mode.isNotEmpty) ? mode : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<String> setApprovalMode(String mode) async {
+    try {
+      final data = await _putJson(
+        '/v1/settings/approval',
+        body: {'mode': mode},
+      );
+      return (data['mode'] ?? mode).toString();
+    } on AgentGatewayException catch (e) {
+      // Older Gateway versions (< 1.3.0) don't expose /v1/settings/approval yet;
+      // allow iOS client-side fallback cleanly.
+      if (e.statusCode == 404 || e.statusCode == 405) return mode;
+      rethrow;
+    }
+  }
+
+  /// Fetches available expressive TTS voices from Gateway (`VieNeu-TTS v3 Turbo` + `Edge Neural`).
+  Future<List<Map<String, dynamic>>> fetchTtsVoices() async {
+    try {
+      final data = await _getJson('/v1/tts/voices');
+      final raw = data['voices'];
+      if (raw is List) {
+        return raw.whereType<Map<String, dynamic>>().toList();
+      }
+      return const [];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Synthesizes expressive speech audio (MP3/WAV bytes) via Gateway `POST /v1/tts`.
+  /// Returns `null` if the Gateway does not support `/v1/tts` or fails, allowing native fallback.
+  Future<Uint8List?> synthesizeSpeech({
+    required String text,
+    String? voice,
+    String locale = 'vi-VN',
+    double temperature = 0.82,
+  }) async {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) return null;
+    try {
+      final resp = await _http
+          .post(
+            _buildUri('/v1/tts'),
+            headers: _headers(jsonBody: true),
+            body: jsonEncode(<String, dynamic>{
+              'text': trimmed,
+              if (voice != null && voice.trim().isNotEmpty) 'voice': voice.trim(),
+              'locale': locale,
+              'temperature': temperature,
+            }),
+          )
+          .timeout(const Duration(seconds: 25));
+      if (resp.statusCode >= 200 &&
+          resp.statusCode < 300 &&
+          resp.bodyBytes.isNotEmpty) {
+        final contentType = (resp.headers['content-type'] ?? '').toLowerCase();
+        if (contentType.contains('audio/') ||
+            contentType.contains('application/octet-stream')) {
+          return resp.bodyBytes;
+        }
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<WebSocket> connectGlobalEventsWebSocket() async {
+    final base = _buildUri('/ws/events', {'token': _token});
+    final wsScheme = base.scheme == 'https' ? 'wss' : 'ws';
+    final wsUri = base.replace(scheme: wsScheme);
+    return WebSocket.connect(
+      wsUri.toString(),
+      headers: _headers(),
+    ).timeout(const Duration(seconds: 10));
+  }
+
+  Future<WebSocket> connectWebSocket({
+    required String sessionId,
+    required int afterSeq,
+  }) async {
+    final base = _buildUri('/ws/sessions/$sessionId', {
+      'after_seq': '$afterSeq',
+      'token': _token,
+    });
+    final wsScheme = base.scheme == 'https' ? 'wss' : 'ws';
+    final wsUri = base.replace(scheme: wsScheme);
+    return WebSocket.connect(
+      wsUri.toString(),
+      headers: _headers(),
+    ).timeout(const Duration(seconds: 12));
+  }
+
+  Future<Map<String, dynamic>> _getJson(
+    String path, {
+    Map<String, String>? query,
+  }) async {
+    try {
+      final resp = await _http
+          .get(_buildUri(path, query), headers: _headers())
+          .timeout(const Duration(seconds: 20));
+      return _decodeResponse(resp);
+    } on SocketException catch (e) {
+      throw AgentGatewayException(_formatSocketError(e));
+    } on http.ClientException catch (e) {
+      throw AgentGatewayException(_formatClientError(e));
+    } on TimeoutException {
+      throw AgentGatewayException('Yêu cầu tới $_baseUrl bị quá thời gian.');
+    }
+  }
+
+  Future<Map<String, dynamic>> _postJson(
+    String path, {
+    Map<String, String>? query,
+    Map<String, dynamic>? body,
+  }) async {
+    try {
+      final resp = await _http
+          .post(
+            _buildUri(path, query),
+            headers: _headers(jsonBody: body != null),
+            body: body == null ? null : jsonEncode(body),
+          )
+          .timeout(const Duration(seconds: 30));
+      return _decodeResponse(resp);
+    } on SocketException catch (e) {
+      throw AgentGatewayException(_formatSocketError(e));
+    } on http.ClientException catch (e) {
+      throw AgentGatewayException(_formatClientError(e));
+    } on TimeoutException {
+      throw AgentGatewayException('Yêu cầu tới $_baseUrl bị quá thời gian.');
+    }
+  }
+
+  Future<Map<String, dynamic>> _putJson(
+    String path, {
+    Map<String, String>? query,
+    Map<String, dynamic>? body,
+  }) async {
+    try {
+      final resp = await _http
+          .put(
+            _buildUri(path, query),
+            headers: _headers(jsonBody: body != null),
+            body: body == null ? null : jsonEncode(body),
+          )
+          .timeout(const Duration(seconds: 20));
+      return _decodeResponse(resp);
+    } on SocketException catch (e) {
+      throw AgentGatewayException(_formatSocketError(e));
+    } on http.ClientException catch (e) {
+      throw AgentGatewayException(_formatClientError(e));
+    } on TimeoutException {
+      throw AgentGatewayException('Yêu cầu tới $_baseUrl bị quá thời gian.');
+    }
+  }
+
+  Future<Map<String, dynamic>> _deleteJson(String path) async {
+    try {
+      final resp = await _http
+          .delete(_buildUri(path), headers: _headers())
+          .timeout(const Duration(seconds: 15));
+      return _decodeResponse(resp);
+    } on SocketException catch (e) {
+      throw AgentGatewayException(_formatSocketError(e));
+    } on http.ClientException catch (e) {
+      throw AgentGatewayException(_formatClientError(e));
+    } on TimeoutException {
+      throw AgentGatewayException('Yêu cầu tới $_baseUrl bị quá thời gian.');
+    }
+  }
+
+  String _formatSocketError(SocketException e) {
+    final isLoopback = _baseUrl.contains('127.0.0.1') || _baseUrl.contains('localhost');
+    if (isLoopback) {
+      return 'Không thể dùng địa chỉ 127.0.0.1/localhost trên iPhone. Hãy đổi sang https://agent.hoangquoc.click trong Cài đặt.';
+    }
+    return 'Không kết nối được tới $_baseUrl (${e.message}). Kiểm tra mạng hoặc Mac Gateway.';
+  }
+
+  String _formatClientError(http.ClientException e) {
+    final isLoopback = _baseUrl.contains('127.0.0.1') || _baseUrl.contains('localhost');
+    if (isLoopback) {
+      return 'Không thể dùng địa chỉ 127.0.0.1/localhost trên iPhone. Hãy đổi sang https://agent.hoangquoc.click trong Cài đặt.';
+    }
+    return 'Lỗi kết nối tới $_baseUrl: ${e.message}';
+  }
+
+  Map<String, dynamic> _decodeResponse(http.Response resp) {
+    if (resp.statusCode == 401) {
+      throw const AgentGatewayException(
+        'Token không hợp lệ hoặc đã hết hạn. Vui lòng quét lại QR Code.',
+        statusCode: 401,
+      );
+    }
+    if (resp.statusCode < 200 || resp.statusCode >= 300) {
+      final text = utf8.decode(resp.bodyBytes);
+      var cleanMsg = text;
+      try {
+        final parsed = jsonDecode(text);
+        if (parsed is Map<String, dynamic> && parsed['detail'] != null) {
+          cleanMsg = parsed['detail'].toString();
+        }
+      } catch (_) {}
+      throw AgentGatewayException(
+        'Lỗi Gateway (${resp.statusCode}): $cleanMsg',
+        statusCode: resp.statusCode,
+      );
+    }
+    final decoded = jsonDecode(utf8.decode(resp.bodyBytes));
+    if (decoded is Map<String, dynamic>) return decoded;
+    return const {};
+  }
+
+  void dispose() {
+    _http.close();
+  }
+}

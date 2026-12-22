@@ -1,0 +1,2497 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../core/desktop_notifications.dart';
+import '../core/desktop_storage.dart';
+import '../core/local_gateway_discovery.dart';
+import '../models/agent_models.dart';
+import 'agent_gateway_client.dart';
+import 'agent_local_store.dart';
+
+class AgentState extends ChangeNotifier {
+  AgentState({
+    AgentGatewayClient? client,
+    DesktopTokenStorage? tokenStorage,
+  })  : _client = client ?? AgentGatewayClient(baseUrl: defaultPublicUrl, token: ''),
+        _localStore = AgentLocalStore(),
+        _secureStorage = tokenStorage ?? DesktopTokenStorage();
+
+  static const String defaultPublicUrl = 'https://agent.hoangquoc.click';
+
+  /// Live compact status exposed for Hoàng Quốc Hub's App Menu Sheet (e.g. "2 chờ duyệt", "1 đang chạy").
+  static final ValueNotifier<String?> liveStatusSummary = ValueNotifier<String?>(null);
+  static const String _prefUrlKey = 'agent_command_base_url';
+  static const String _prefHostsKey = 'agent_command_hosts_v1';
+  static const String _prefActiveHostKey = 'agent_command_active_host_v1';
+  static const String _prefRelayAliasesKey = 'agent_command_relay_aliases_v1';
+  static const String _prefTtsVoiceKey = 'agent_command_tts_voice_v1';
+  static const String _secureTokenKey = 'agent_command_api_token';
+  static const String _secureHostTokenPrefix = 'agent_command_host_token_';
+  final DesktopTokenStorage _secureStorage;
+
+  final AgentGatewayClient _client;
+  final AgentLocalStore _localStore;
+
+  List<AgentHostProfile> _hosts = const [
+    AgentHostProfile(
+      id: 'host_default',
+      name: 'Mac mini',
+      url: defaultPublicUrl,
+      osLabel: 'macOS',
+    ),
+  ];
+  String _activeHostId = 'host_default';
+  String _baseUrl = defaultPublicUrl;
+  String _token = '';
+  bool _initialized = false;
+  bool _isConnected = false;
+  bool _isRefreshing = false;
+  bool _isRunning = false;
+  String? _lastConnectionError;
+  String? _activeErrorMessage;
+
+  List<AgentEngineStatus> _engines = [];
+  List<AgentWorkspaceInfo> _workspaces = [];
+  List<AgentSessionSummary> _sessions = [];
+  List<AgentRelayMachine> _relayMachines = [];
+  Map<String, String> _relayAliases = {};
+  AgentHostInfo? _activeHostInfo;
+  final Map<AgentEngineId, AgentEngineQuota> _quotasByEngine = {};
+  bool _isRefreshingQuota = false;
+  bool _isReconnectingEngine = false;
+  List<AntigravityProfileInfo> _antigravityProfiles = const [];
+  String _activeAntigravityProfileId = 'default';
+  bool _supportsAntigravityProfiles = false;
+  bool _isManagingAntigravityProfile = false;
+  final Map<String, List<AgentTimelineItem>> _timelineCache = {};
+  final Map<String, int> _lastSeqBySession = {};
+  final Map<String, AgentGitStatus> _gitByCwd = {};
+  List<AgentPendingApproval> _pendingApprovals = [];
+  String _approvalMode = 'auto';
+  bool _isUpdatingApprovalMode = false;
+  String _selectedTtsVoiceId = 'vieneu:Trúc Ly';
+  final List<AgentPendingAttachment> _pendingAttachments = [];
+  bool _isUploadingAttachments = false;
+
+  AgentEngineId _selectedEngine = AgentEngineId.antigravity;
+  AgentEngineId? _threadEngineFilter;
+  String _selectedHermesProfile = 'default';
+  AgentWorkspaceInfo? _selectedWorkspace;
+  String? _selectedModelId;
+  AgentSessionSummary? _activeSession;
+
+  List<AgentTimelineItem> _timeline = [];
+  int _lastSeq = 0;
+  int _activeTabIndex = 0;
+  String? _liveStatusMessage;
+
+  /// Lightweight per-stream notifier coalesced every ~45ms so streaming tokens
+  /// only repaint the active assistant bubble instead of the entire app tree.
+  final ValueNotifier<int> streamTick = ValueNotifier<int>(0);
+  Timer? _streamTickTimer;
+  Timer? _wsNotifyTimer;
+  Timer? _saveDiskTimer;
+  DateTime? _lastGlobalSessionsRefreshAt;
+
+  WebSocket? _ws;
+  StreamSubscription<dynamic>? _wsSub;
+  Timer? _reconnectTimer;
+  Timer? _pingTimer;
+  Timer? _pollTimer;
+
+  WebSocket? _globalWs;
+  StreamSubscription<dynamic>? _globalWsSub;
+  Timer? _globalPingTimer;
+  Timer? _globalReconnectTimer;
+  Timer? _globalSessionsDebounce;
+  String? _globalConnectedUrl;
+
+  String _cachedFlatKey = '';
+  List<AgentSessionSummary>? _cachedFlatSource;
+  List<AgentSessionSummary> _cachedFlatSessions = const [];
+
+  bool _disposed = false;
+
+  List<AgentHostProfile> get hosts => _hosts;
+  String get activeHostId => _activeHostId;
+  AgentHostProfile? get activeHost =>
+      _hosts.where((h) => h.id == _activeHostId).firstOrNull ?? _hosts.firstOrNull;
+  String get baseUrl => _baseUrl;
+  String get token => _token;
+  bool get initialized => _initialized;
+  bool get isConnected => _isConnected;
+  bool get isRefreshing => _isRefreshing;
+  bool get isRunning => _isRunning;
+  String? get lastConnectionError => _lastConnectionError;
+  String? get activeErrorMessage => _activeErrorMessage;
+  List<AgentEngineStatus> get engines => _engines;
+  List<AgentWorkspaceInfo> get workspaces => _workspaces;
+  List<AgentSessionSummary> get sessions => _sessions;
+  List<AgentRelayMachine> get relayMachines => _relayMachines;
+  AgentHostInfo? get activeHostInfo => _activeHostInfo;
+  Map<AgentEngineId, AgentEngineQuota> get quotasByEngine => Map.unmodifiable(_quotasByEngine);
+  bool get isRefreshingQuota => _isRefreshingQuota;
+  bool get isReconnectingEngine => _isReconnectingEngine;
+  List<AntigravityProfileInfo> get antigravityProfiles => _antigravityProfiles;
+  String get activeAntigravityProfileId => _activeAntigravityProfileId;
+  bool get supportsAntigravityProfiles => _supportsAntigravityProfiles;
+  bool get isManagingAntigravityProfile => _isManagingAntigravityProfile;
+  AntigravityProfileInfo? get activeAntigravityProfile =>
+      _antigravityProfiles.where((p) => p.id == _activeAntigravityProfileId).firstOrNull ??
+      _antigravityProfiles.where((p) => p.isActive).firstOrNull ??
+      _antigravityProfiles.firstOrNull;
+  AgentEngineQuota? quotaFor(AgentEngineId engine) => _quotasByEngine[engine];
+
+  String? get compactQuotaBadgeLabel {
+    final q = _quotasByEngine[_selectedEngine];
+    if (q == null) return null;
+    if (_selectedEngine == AgentEngineId.antigravity) {
+      final pct = q.lowestPercentForModel(_selectedModelId);
+      if (pct != null) return '${pct.round()}%';
+    } else {
+      final sess = q.tokenUsage['session'];
+      if (sess is Map<String, dynamic>) {
+        final inp = (sess['input_tokens'] as num?)?.toInt() ?? 0;
+        final outp = (sess['output_tokens'] as num?)?.toInt() ?? 0;
+        final total = inp + outp;
+        if (total > 0) {
+          return total >= 1000 ? '${(total / 1000).toStringAsFixed(1)}k' : '${total}t';
+        }
+      }
+    }
+    return null;
+  }
+  List<AgentPendingApproval> get pendingApprovals => _pendingApprovals;
+  String get approvalMode => _approvalMode;
+  bool get isAutoApproveEnabled => _approvalMode != 'manual';
+  bool get isUpdatingApprovalMode => _isUpdatingApprovalMode;
+  String get selectedTtsVoiceId => _selectedTtsVoiceId;
+
+  Future<void> selectTtsVoice(String voiceId) async {
+    final cleaned = voiceId.trim();
+    if (cleaned.isEmpty || cleaned == _selectedTtsVoiceId) return;
+    _selectedTtsVoiceId = cleaned;
+    if (!_disposed) notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_prefTtsVoiceKey, cleaned);
+    } catch (_) {}
+  }
+
+  Future<List<Map<String, dynamic>>> fetchTtsVoices() =>
+      _client.fetchTtsVoices();
+
+  Future<Uint8List?> synthesizeSpeech({
+    required String text,
+    String? voice,
+    String locale = 'vi-VN',
+  }) =>
+      _client.synthesizeSpeech(
+        text: text,
+        voice: voice ?? _selectedTtsVoiceId,
+        locale: locale,
+      );
+  List<AgentPendingAttachment> get pendingAttachments =>
+      List.unmodifiable(_pendingAttachments);
+  bool get isUploadingAttachments => _isUploadingAttachments;
+  AgentEngineId get selectedEngine => _selectedEngine;
+  AgentEngineId? get threadEngineFilter => _threadEngineFilter;
+  String get selectedHermesProfile => _selectedHermesProfile;
+
+  /// Human-readable phase description for Apple HIG generative-ai live feedback.
+  String get liveActivityLabel {
+    if (_isUploadingAttachments) return 'Đang tải tệp đính kèm lên máy chủ…';
+    if (!_isRunning) return '';
+    final last = _timeline.lastOrNull;
+    if (last != null) {
+      if (last.role == AgentTimelineRole.tool &&
+          last.status != 'completed' &&
+          last.status != 'error' &&
+          last.status != 'failed') {
+        return 'Đang chạy: ${last.title ?? "tool"}…';
+      }
+      if (last.role == AgentTimelineRole.assistant && last.isStreaming) {
+        if (last.thought.isNotEmpty && last.content.isEmpty) {
+          return 'Đang suy nghĩ…';
+        }
+        if (last.content.isNotEmpty) {
+          return 'Đang phản hồi…';
+        }
+      }
+    }
+    if (_liveStatusMessage != null && _liveStatusMessage!.isNotEmpty) {
+      return _liveStatusMessage!;
+    }
+    return 'Đang xử lý yêu cầu trên ${_selectedEngine.displayName}…';
+  }
+  AgentWorkspaceInfo? get selectedWorkspace => _selectedWorkspace;
+  String? get selectedModelId => _selectedModelId;
+  AgentSessionSummary? get activeSession => _activeSession;
+  List<AgentTimelineItem> get timeline => _timeline;
+  int get activeTabIndex => _activeTabIndex;
+
+  List<AgentSessionSummary> sessionsFor(AgentEngineId engine) =>
+      _sessions.where((s) => s.engine == engine).toList();
+
+  AgentGitStatus? gitStatusFor(String cwd) => _gitByCwd[cwd];
+
+  List<AgentSessionSummary> get workingShelfSessions {
+    final approvalSessionIds =
+        _pendingApprovals.map((a) => a.sessionId).toSet();
+    return _sessions
+        .where(
+          (s) =>
+              s.status == 'running' || approvalSessionIds.contains(s.sessionId),
+        )
+        .toList();
+  }
+
+  /// Prioritized list of active/recent threads shown in the quick switcher strip.
+  List<AgentSessionSummary> get activeChatSwitcherSessions {
+    final result = <AgentSessionSummary>[];
+    final seen = <String>{};
+    void addUnique(AgentSessionSummary? s) {
+      if (s == null || seen.contains(s.sessionId)) return;
+      seen.add(s.sessionId);
+      result.add(s);
+    }
+
+    for (final s in workingShelfSessions) {
+      addUnique(s);
+    }
+    addUnique(_activeSession);
+    for (final s in _sessions.take(5)) {
+      if (result.length >= 6) break;
+      addUnique(s);
+    }
+    return result;
+  }
+
+  Future<void> loadGitStatus(String cwd) async {
+    if (cwd.trim().isEmpty) return;
+    final status = await _client.fetchGitStatus(cwd);
+    if (status != null) {
+      _gitByCwd[cwd] = status;
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  /// Groups sessions by project folder (`cwd`) so Project A and Project B keep separate threads.
+  List<AgentProjectGroup> groupedSessions({
+    String query = '',
+    AgentEngineId? engineFilter,
+  }) {
+    final activeFilter = engineFilter ?? _threadEngineFilter;
+    final q = query.trim().toLowerCase();
+    final filtered = _sessions.where((s) {
+      if (activeFilter != null && s.engine != activeFilter) return false;
+      if (q.isEmpty) return true;
+      return s.title.toLowerCase().contains(q) ||
+          s.projectLabel.toLowerCase().contains(q) ||
+          s.cwd.toLowerCase().contains(q) ||
+          s.engine.displayName.toLowerCase().contains(q);
+    }).toList();
+
+    final map = <String, List<AgentSessionSummary>>{};
+    for (final s in filtered) {
+      map.putIfAbsent(s.projectKey, () => []).add(s);
+    }
+
+    final groups = <AgentProjectGroup>[];
+    for (final entry in map.entries) {
+      final list = entry.value;
+      final first = list.first;
+      groups.add(
+        AgentProjectGroup(
+          projectKey: entry.key,
+          projectName: first.projectLabel,
+          cwd: first.cwd,
+          sessions: list,
+        ),
+      );
+    }
+    return groups;
+  }
+
+  /// Flat timeline-sorted session list (running first, then newest updatedAt)
+  /// used by the uncluttered default Threads view.
+  List<AgentSessionSummary> flatFilteredSessions({
+    String query = '',
+    AgentEngineId? engineFilter,
+    String? projectKey,
+  }) {
+    final activeFilter = engineFilter ?? _threadEngineFilter;
+    final q = query.trim().toLowerCase();
+    final cacheKey = '${activeFilter?.value ?? ''}|${projectKey ?? ''}|$q';
+    if (identical(_cachedFlatSource, _sessions) && cacheKey == _cachedFlatKey) {
+      return _cachedFlatSessions;
+    }
+    final filtered = _sessions.where((s) {
+      if (activeFilter != null && s.engine != activeFilter) return false;
+      if (projectKey != null && projectKey.isNotEmpty && s.projectKey != projectKey) {
+        return false;
+      }
+      if (q.isEmpty) return true;
+      return s.title.toLowerCase().contains(q) ||
+          s.projectLabel.toLowerCase().contains(q) ||
+          s.cwd.toLowerCase().contains(q) ||
+          s.engine.displayName.toLowerCase().contains(q);
+    }).toList();
+
+    filtered.sort((a, b) {
+      final aRun = a.status == 'running' ? 0 : 1;
+      final bRun = b.status == 'running' ? 0 : 1;
+      if (aRun != bRun) return aRun - bRun;
+      final aDt = DateTime.tryParse(a.updatedAt ?? '')?.millisecondsSinceEpoch ?? 0;
+      final bDt = DateTime.tryParse(b.updatedAt ?? '')?.millisecondsSinceEpoch ?? 0;
+      return bDt.compareTo(aDt);
+    });
+    _cachedFlatSource = _sessions;
+    _cachedFlatKey = cacheKey;
+    _cachedFlatSessions = filtered;
+    return filtered;
+  }
+
+  void setThreadEngineFilter(AgentEngineId? engine) {
+    if (_threadEngineFilter == engine) return;
+    _threadEngineFilter = engine;
+    notifyListeners();
+  }
+
+  Future<void> syncAllEngines() => refreshAll(useSync: true);
+
+  AgentEngineStatus? get activeEngineStatus {
+    for (final eng in _engines) {
+      if (eng.id == _selectedEngine) return eng;
+    }
+    return null;
+  }
+
+  List<AgentModelOption> get availableModelsForSelection =>
+      activeEngineStatus?.models ?? const [];
+
+  void setTabIndex(int index) {
+    if (_activeTabIndex == index) return;
+    _activeTabIndex = index;
+    notifyListeners();
+  }
+
+  void dismissActiveError() {
+    _activeErrorMessage = null;
+    notifyListeners();
+  }
+
+  void selectEngine(AgentEngineId engine) {
+    final switchingFromSession =
+        _activeSession != null && _activeSession!.engine != engine;
+    _selectedEngine = engine;
+    _selectedModelId = null;
+    if (switchingFromSession) {
+      _stopRunPolling();
+      unawaited(_saveCurrentTimelineToDisk());
+      unawaited(_disconnectStream());
+      _activeSession = null;
+      _timeline = [];
+      _lastSeq = 0;
+      _isRunning = false;
+      _activeErrorMessage = null;
+    }
+    notifyListeners();
+  }
+
+  void selectHermesProfile(String profile) {
+    final switchingFromSession = _activeSession != null &&
+        _activeSession!.engine == AgentEngineId.hermes &&
+        (_activeSession!.profile ?? 'default') != profile;
+    _selectedHermesProfile = profile;
+    if (switchingFromSession) {
+      _stopRunPolling();
+      unawaited(_saveCurrentTimelineToDisk());
+      unawaited(_disconnectStream());
+      _activeSession = null;
+      _timeline = [];
+      _lastSeq = 0;
+      _isRunning = false;
+      _activeErrorMessage = null;
+    }
+    notifyListeners();
+  }
+
+  void selectWorkspace(AgentWorkspaceInfo? ws) {
+    _selectedWorkspace = ws;
+    notifyListeners();
+  }
+
+  void selectModel(String? modelId) {
+    _selectedModelId = modelId;
+    notifyListeners();
+  }
+
+  void addPendingAttachment(AgentPendingAttachment attachment) {
+    if (_pendingAttachments.any((a) => a.localPath == attachment.localPath)) {
+      return;
+    }
+    _pendingAttachments.add(attachment);
+    notifyListeners();
+  }
+
+  void removePendingAttachment(String id) {
+    _pendingAttachments.removeWhere((a) => a.id == id);
+    notifyListeners();
+  }
+
+  void clearPendingAttachments() {
+    if (_pendingAttachments.isEmpty) return;
+    _pendingAttachments.clear();
+    notifyListeners();
+  }
+
+  Future<void> init() async {
+    if (_initialized) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final savedMode = prefs.getString('agent_approval_mode');
+      if (savedMode == 'auto' ||
+          savedMode == 'auto_safe' ||
+          savedMode == 'manual') {
+        _approvalMode = savedMode!;
+      }
+      final savedVoice = prefs.getString(_prefTtsVoiceKey);
+      if (savedVoice != null && savedVoice.trim().isNotEmpty) {
+        _selectedTtsVoiceId = savedVoice.trim();
+      }
+      final rawHosts = prefs.getString(_prefHostsKey);
+      if (rawHosts != null && rawHosts.isNotEmpty) {
+        final decoded = jsonDecode(rawHosts);
+        if (decoded is List) {
+          final parsed = decoded
+              .whereType<Map<String, dynamic>>()
+              .map(AgentHostProfile.fromJson)
+              .where((h) => h.id.isNotEmpty && h.url.isNotEmpty)
+              .toList();
+          if (parsed.isNotEmpty) {
+            _hosts = parsed;
+          }
+        }
+      } else {
+        var migratedUrl = defaultPublicUrl;
+        final savedUrl = prefs.getString(_prefUrlKey);
+        if (savedUrl != null && savedUrl.trim().isNotEmpty) {
+          final normalized = AgentPairingPayload.normalizeBaseUrl(savedUrl);
+          final isLegacyOrLoopback = normalized.contains('agent.coudfast.com') ||
+              normalized.contains('127.0.0.1') ||
+              normalized.contains('localhost');
+          migratedUrl = isLegacyOrLoopback ? defaultPublicUrl : normalized;
+        }
+        _hosts = [
+          AgentHostProfile(
+            id: 'host_default',
+            name: 'Mac mini',
+            url: migratedUrl,
+            osLabel: 'macOS',
+          ),
+        ];
+        final legacyToken = await _secureStorage.read(key: _secureTokenKey);
+        if (legacyToken != null && legacyToken.trim().isNotEmpty) {
+          await _secureStorage.write(
+            key: '${_secureHostTokenPrefix}host_default',
+            value: legacyToken.trim(),
+          );
+        }
+        await _persistHosts();
+      }
+
+      final rawAliases = prefs.getString(_prefRelayAliasesKey);
+      if (rawAliases != null && rawAliases.isNotEmpty) {
+        final decoded = jsonDecode(rawAliases);
+        if (decoded is Map) {
+          _relayAliases = {
+            for (final entry in decoded.entries)
+              if (entry.key.toString().trim().isNotEmpty &&
+                  entry.value != null &&
+                  entry.value.toString().trim().isNotEmpty)
+                entry.key.toString().trim(): entry.value.toString().trim(),
+          };
+        }
+      }
+
+      final savedActive = prefs.getString(_prefActiveHostKey);
+      if (savedActive != null && _hosts.any((h) => h.id == savedActive)) {
+        _activeHostId = savedActive;
+      } else {
+        _activeHostId = _hosts.first.id;
+      }
+
+      await _loadActiveHostCredentials();
+
+      // Auto-discover local Gateway config (~/.agent-command/gateway.env) on first launch
+      // when no token is saved yet, so macOS/Windows users connect seamlessly out of the box.
+      if (_token.isEmpty) {
+        final discovered = await LocalGatewayDiscovery.discover();
+        if (discovered != null) {
+          final targetUrl = discovered.preferredUrl;
+          final hostName = discovered.hostName ??
+              (Platform.isWindows ? 'Windows PC' : 'Mac');
+          final osLabel = Platform.isWindows ? 'Windows' : 'macOS';
+          if (_hosts.length == 1 && _hosts.first.id == 'host_default') {
+            _hosts = [
+              AgentHostProfile(
+                id: 'host_default',
+                name: hostName,
+                url: targetUrl,
+                osLabel: osLabel,
+              ),
+            ];
+            _activeHostId = 'host_default';
+            _baseUrl = targetUrl;
+            _token = discovered.token;
+            await _persistHosts();
+            if (_token.isNotEmpty) {
+              await _secureStorage.write(
+                key: '${_secureHostTokenPrefix}host_default',
+                value: _token,
+              );
+            }
+          }
+        }
+      }
+
+      _sessions = await _localStore.loadSessions(_activeHostId);
+    } catch (_) {}
+
+    _client.updateCredentials(baseUrl: _baseUrl, token: _token);
+    DesktopNotificationService.instance.updateGatewayCredentials(baseUrl: _baseUrl, token: _token);
+    _initialized = true;
+    notifyListeners();
+
+    await refreshAll();
+  }
+
+  Future<void> _loadActiveHostCredentials() async {
+    final host = activeHost;
+    if (host == null) return;
+    _baseUrl = host.url;
+    final tok = await _secureStorage.read(key: '$_secureHostTokenPrefix${host.id}');
+    _token = tok?.trim() ?? '';
+  }
+
+  Future<void> _persistHosts() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      _prefHostsKey,
+      jsonEncode(_hosts.map((h) => h.toJson()).toList()),
+    );
+    await prefs.setString(_prefActiveHostKey, _activeHostId);
+    await prefs.setString(_prefUrlKey, _baseUrl);
+  }
+
+  Future<void> _persistRelayAliases() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_prefRelayAliasesKey, jsonEncode(_relayAliases));
+  }
+
+  AgentHostProfile? _savedHostForRelayMachine(String machineId) {
+    for (final h in _hosts) {
+      if (AgentGatewayClient.relayMachineIdFromUrl(h.url) == machineId) {
+        return h;
+      }
+    }
+    return null;
+  }
+
+  /// Resolves the best display name for a Relay Hub machine, preferring any
+  /// custom name saved locally on the device or synced from the Hub.
+  String displayNameForRelayMachine(AgentRelayMachine machine) {
+    final saved = _savedHostForRelayMachine(machine.machineId);
+    if (saved != null && saved.name.trim().isNotEmpty) {
+      return saved.name.trim();
+    }
+    final localAlias = _relayAliases[machine.machineId]?.trim();
+    if (localAlias != null && localAlias.isNotEmpty) {
+      return localAlias;
+    }
+    return machine.name;
+  }
+
+  bool isRelayMachineCustomNamed(AgentRelayMachine machine) {
+    final saved = _savedHostForRelayMachine(machine.machineId);
+    if (saved != null && saved.isCustomName) return true;
+    final localAlias = _relayAliases[machine.machineId]?.trim();
+    if (localAlias != null && localAlias.isNotEmpty) return true;
+    return machine.isCustomName;
+  }
+
+  String originalNameForHost(AgentHostProfile host) {
+    final relayId = AgentGatewayClient.relayMachineIdFromUrl(host.url);
+    if (relayId != null) {
+      final relay = _relayMachines.where((m) => m.machineId == relayId).firstOrNull;
+      if (relay != null && relay.fallbackName.isNotEmpty) {
+        return relay.fallbackName;
+      }
+    }
+    return host.hostname.trim();
+  }
+
+  Future<void> renameHost(
+    String hostId,
+    String newName, {
+    bool resetToOriginal = false,
+    bool awaitRemote = true,
+  }) async {
+    final existing = _hosts.where((h) => h.id == hostId).firstOrNull;
+    if (existing == null) return;
+
+    final trimmed = resetToOriginal ? '' : newName.trim();
+    if (!resetToOriginal && trimmed.isEmpty) return;
+
+    final original = originalNameForHost(existing);
+    final fallback = original.isNotEmpty
+        ? original
+        : (existing.id == 'host_default'
+            ? 'Mac mini'
+            : _deriveHostName(existing.url));
+    final resolvedName = resetToOriginal ? fallback : trimmed;
+    final relayId = AgentGatewayClient.relayMachineIdFromUrl(existing.url);
+
+    _hosts = _hosts.map((h) {
+      if (h.id != hostId) return h;
+      return h.copyWith(
+        name: resolvedName,
+        isCustomName: !resetToOriginal,
+      );
+    }).toList();
+
+    if (relayId != null) {
+      if (resetToOriginal) {
+        _relayAliases.remove(relayId);
+      } else {
+        _relayAliases[relayId] = resolvedName;
+      }
+      _relayMachines = _relayMachines.map((m) {
+        if (m.machineId != relayId) return m;
+        return m.copyWith(
+          name: resetToOriginal ? m.fallbackName : resolvedName,
+          isCustomName: !resetToOriginal,
+        );
+      }).toList();
+    }
+
+    notifyListeners();
+
+    try {
+      await _persistHosts();
+      if (relayId != null) {
+        await _persistRelayAliases();
+      }
+    } catch (_) {}
+
+    Future<void> syncRemote() async {
+      var targetToken = hostId == _activeHostId ? _token : '';
+      if (targetToken.isEmpty && hostId != _activeHostId) {
+        try {
+          final stored =
+              await _secureStorage.read(key: '$_secureHostTokenPrefix$hostId');
+          targetToken = stored?.trim() ?? '';
+        } catch (_) {}
+      }
+      if (targetToken.isEmpty && relayId != null) {
+        targetToken = _token;
+      }
+      if (targetToken.isEmpty) return;
+      await _client.renameHostAtUrl(
+        targetUrl: existing.url,
+        token: targetToken,
+        name: resetToOriginal ? '' : resolvedName,
+      );
+    }
+
+    if (awaitRemote) {
+      await syncRemote();
+    } else {
+      unawaited(syncRemote());
+    }
+  }
+
+  Future<void> renameRelayMachine(
+    AgentRelayMachine machine,
+    String newName, {
+    bool resetToOriginal = false,
+    bool awaitRemote = true,
+  }) async {
+    final trimmed = resetToOriginal ? '' : newName.trim();
+    if (!resetToOriginal && trimmed.isEmpty) return;
+
+    final mid = machine.machineId;
+    final resolvedName = resetToOriginal ? machine.fallbackName : trimmed;
+
+    if (resetToOriginal) {
+      _relayAliases.remove(mid);
+    } else {
+      _relayAliases[mid] = resolvedName;
+    }
+
+    _relayMachines = _relayMachines.map((m) {
+      if (m.machineId != mid) return m;
+      return m.copyWith(
+        name: resolvedName,
+        isCustomName: !resetToOriginal,
+      );
+    }).toList();
+
+    var hostsUpdated = false;
+    _hosts = _hosts.map((h) {
+      if (AgentGatewayClient.relayMachineIdFromUrl(h.url) != mid) return h;
+      hostsUpdated = true;
+      return h.copyWith(
+        name: resolvedName,
+        isCustomName: !resetToOriginal,
+      );
+    }).toList();
+
+    notifyListeners();
+
+    try {
+      await _persistRelayAliases();
+      if (hostsUpdated) {
+        await _persistHosts();
+      }
+    } catch (_) {}
+
+    final remoteFuture = _client.renameRelayMachine(
+      machineId: mid,
+      name: resetToOriginal ? '' : resolvedName,
+    );
+    if (awaitRemote) {
+      await remoteFuture;
+    } else {
+      unawaited(remoteFuture);
+    }
+  }
+
+  void _applyRelayMachines(List<AgentRelayMachine> incoming) {
+    _relayMachines = incoming;
+    var hostsChanged = false;
+    for (final m in incoming) {
+      if (!m.isCustomName || m.name.trim().isEmpty) continue;
+      final saved = _savedHostForRelayMachine(m.machineId);
+      if (saved != null && !saved.isCustomName && saved.name != m.name) {
+        _hosts = _hosts.map((h) {
+          if (h.id != saved.id) return h;
+          return h.copyWith(name: m.name, isCustomName: true);
+        }).toList();
+        hostsChanged = true;
+      }
+    }
+    if (hostsChanged) {
+      unawaited(_persistHosts());
+    }
+  }
+
+  Future<void> switchHost(String hostId) async {
+    if (_activeHostId == hostId && _isConnected) return;
+    if (!_hosts.any((h) => h.id == hostId)) return;
+
+    await _saveCurrentTimelineToDisk();
+    await _disconnectStream();
+    _activeHostId = hostId;
+    _activeSession = null;
+    _selectedWorkspace = null;
+    _selectedModelId = null;
+    _timeline = [];
+    _timelineCache.clear();
+    _lastSeqBySession.clear();
+    _engines = [];
+    _workspaces = [];
+    _pendingApprovals = [];
+    _quotasByEngine.clear();
+    _antigravityProfiles = const [];
+    _activeAntigravityProfileId = 'default';
+    _supportsAntigravityProfiles = false;
+    _activeHostInfo = null;
+    _isRunning = false;
+    _lastSeq = 0;
+    _activeErrorMessage = null;
+
+    await _loadActiveHostCredentials();
+    _sessions = await _localStore.loadSessions(_activeHostId);
+    _client.updateCredentials(baseUrl: _baseUrl, token: _token);
+    DesktopNotificationService.instance.updateGatewayCredentials(baseUrl: _baseUrl, token: _token);
+    await _persistHosts();
+    notifyListeners();
+
+    await refreshAll();
+  }
+
+  Future<void> saveCredentials({
+    required String url,
+    required String token,
+    String? name,
+    bool createNewHost = false,
+  }) async {
+    final normalizedUrl = AgentPairingPayload.normalizeBaseUrl(url);
+    final trimmedToken = token.trim();
+    final trimmedName = name?.trim();
+
+    final prevUrl = _baseUrl;
+    final urlChanged = prevUrl != normalizedUrl;
+    if (createNewHost || urlChanged) {
+      _selectedWorkspace = null;
+      _selectedModelId = null;
+      _quotasByEngine.clear();
+      _activeHostInfo = null;
+    }
+
+    if (createNewHost) {
+      final newId = 'host_${DateTime.now().millisecondsSinceEpoch}';
+      final hasExplicitName = trimmedName != null && trimmedName.isNotEmpty;
+      final hostName = hasExplicitName
+          ? trimmedName
+          : _deriveHostName(normalizedUrl);
+      _hosts = [
+        ..._hosts,
+        AgentHostProfile(
+          id: newId,
+          name: hostName,
+          url: normalizedUrl,
+          isCustomName: hasExplicitName,
+        ),
+      ];
+      _activeHostId = newId;
+      _activeSession = null;
+      _timeline = [];
+      _sessions = [];
+      _timelineCache.clear();
+      _lastSeqBySession.clear();
+      _lastSeq = 0;
+    } else {
+      _hosts = _hosts.map((h) {
+        if (h.id != _activeHostId) return h;
+        final nameUpdated = trimmedName != null &&
+            trimmedName.isNotEmpty &&
+            trimmedName != h.name;
+        return h.copyWith(
+          name: (trimmedName != null && trimmedName.isNotEmpty) ? trimmedName : h.name,
+          url: normalizedUrl,
+          isCustomName: nameUpdated ? true : h.isCustomName,
+        );
+      }).toList();
+      if (urlChanged) {
+        _activeSession = null;
+        _timeline = [];
+        _timelineCache.clear();
+        _lastSeqBySession.clear();
+        _lastSeq = 0;
+      }
+    }
+
+    _baseUrl = normalizedUrl;
+    _token = trimmedToken;
+    _client.updateCredentials(baseUrl: _baseUrl, token: _token);
+    DesktopNotificationService.instance.updateGatewayCredentials(baseUrl: _baseUrl, token: _token);
+    notifyListeners();
+
+    try {
+      await _persistHosts();
+      if (_token.isEmpty) {
+        await _secureStorage.delete(key: '$_secureHostTokenPrefix$_activeHostId');
+      } else {
+        await _secureStorage.write(
+          key: '$_secureHostTokenPrefix$_activeHostId',
+          value: _token,
+        );
+      }
+    } catch (_) {}
+
+    await refreshAll();
+  }
+
+  /// Probes the local machine (`~/.agent-command/gateway.env` & `127.0.0.1:8765`)
+  /// and saves/connects if found. Returns a user-friendly status message.
+  Future<(bool, String)> discoverAndApplyLocalGateway({
+    bool preferLoopback = false,
+  }) async {
+    final discovered = await LocalGatewayDiscovery.discover();
+    if (discovered == null) {
+      return (
+        false,
+        'Không tìm thấy Gateway cục bộ (chưa có ~/.agent-command/gateway.env và cổng 8765 không phản hồi).',
+      );
+    }
+    final targetUrl =
+        preferLoopback ? discovered.localUrl : discovered.preferredUrl;
+    final hostName = discovered.hostName ??
+        (Platform.isWindows ? 'Windows PC (Local)' : 'Mac (Local)');
+    await saveCredentials(
+      url: targetUrl,
+      token: discovered.token,
+      name: hostName,
+      createNewHost: false,
+    );
+    return (
+      _isConnected,
+      _isConnected
+          ? 'Đã kết nối Gateway tại $targetUrl.'
+          : 'Đã nạp cấu hình từ máy này ($targetUrl), nhưng chưa kết nối được.',
+    );
+  }
+
+  Future<void> connectRelayMachine(AgentRelayMachine machine) async {
+    final hubRoot = AgentGatewayClient.hubRootFromUrl(_baseUrl);
+    if (hubRoot.isEmpty) return;
+    final path = machine.relayPath.startsWith('/')
+        ? machine.relayPath
+        : '/${machine.relayPath}';
+    final targetUrl = '$hubRoot$path';
+
+    final existing = _hosts.where((h) => h.url == targetUrl).firstOrNull;
+    if (existing != null) {
+      await switchHost(existing.id);
+      return;
+    }
+
+    await _saveCurrentTimelineToDisk();
+    await _disconnectStream();
+    final newId = 'relay_${machine.machineId}';
+    final currentHubToken = _token;
+
+    _hosts = [
+      ..._hosts,
+      AgentHostProfile(
+        id: newId,
+        name: displayNameForRelayMachine(machine),
+        url: targetUrl,
+        osLabel: machine.os,
+        hostname: machine.hostname,
+        isCustomName: isRelayMachineCustomNamed(machine),
+      ),
+    ];
+    _activeHostId = newId;
+    _baseUrl = targetUrl;
+    _token = currentHubToken;
+    _activeSession = null;
+    _selectedWorkspace = null;
+    _selectedModelId = null;
+    _timeline = [];
+    _timelineCache.clear();
+    _lastSeqBySession.clear();
+    _engines = [];
+    _workspaces = [];
+    _pendingApprovals = [];
+    _quotasByEngine.clear();
+    _antigravityProfiles = const [];
+    _activeAntigravityProfileId = 'default';
+    _supportsAntigravityProfiles = false;
+    _activeHostInfo = null;
+    _isRunning = false;
+    _lastSeq = 0;
+    _activeErrorMessage = null;
+    _sessions = await _localStore.loadSessions(_activeHostId);
+    _client.updateCredentials(baseUrl: _baseUrl, token: _token);
+
+    try {
+      await _persistHosts();
+      if (_token.isNotEmpty) {
+        await _secureStorage.write(
+          key: '$_secureHostTokenPrefix$_activeHostId',
+          value: _token,
+        );
+      }
+    } catch (_) {}
+
+    notifyListeners();
+    await refreshAll();
+  }
+
+  Future<void> deleteHost(String hostId) async {
+    if (_hosts.length <= 1) return;
+    _hosts = _hosts.where((h) => h.id != hostId).toList();
+    try {
+      await _secureStorage.delete(key: '$_secureHostTokenPrefix$hostId');
+    } catch (_) {}
+    if (_activeHostId == hostId) {
+      await switchHost(_hosts.first.id);
+    } else {
+      await _persistHosts();
+      notifyListeners();
+    }
+  }
+
+  String _deriveHostName(String url) {
+    final host = Uri.tryParse(url)?.host ?? url;
+    if (host.isEmpty) return 'Máy mới';
+    return host.split('.').first;
+  }
+
+  Future<void> applyPairing(AgentPairingPayload payload) async {
+    HapticFeedback.mediumImpact();
+    final existing = _hosts.where((h) => h.url == payload.url).firstOrNull;
+    if (existing != null) {
+      await _disconnectStream();
+      _activeHostId = existing.id;
+      await saveCredentials(
+        url: payload.url,
+        token: payload.token,
+        name: existing.isCustomName ? null : payload.name,
+        createNewHost: false,
+      );
+      return;
+    }
+
+    final shouldOverwriteEmptyDefault =
+        _hosts.length == 1 && _token.isEmpty && _hosts.first.id == 'host_default';
+    await _disconnectStream();
+    await saveCredentials(
+      url: payload.url,
+      token: payload.token,
+      name: payload.name,
+      createNewHost: !shouldOverwriteEmptyDefault,
+    );
+  }
+
+  Future<void> refreshAll({bool useSync = false}) async {
+    if (_baseUrl.isEmpty) return;
+    _isRefreshing = true;
+    notifyListeners();
+
+    try {
+      if (_token.isEmpty) {
+        final ok = await _client.healthCheck();
+        if (!ok) {
+          throw const AgentGatewayException('Gateway không phản hồi /health.');
+        }
+        _isConnected = false;
+        _lastConnectionError =
+            'Gateway $_baseUrl đang online. Hãy quét QR Code hoặc dán Bearer Token để xác thực.';
+        return;
+      }
+
+      AgentHostInfo? hostInfo;
+      late List<AgentSessionSummary> remoteSessions;
+
+      final boot = !useSync ? await _client.fetchBootstrap(limit: 40) : null;
+      if (boot != null) {
+        _engines = boot.engines;
+        _workspaces = boot.workspaces;
+        _pendingApprovals = boot.approvals;
+        _syncLiveStatusBadge();
+        hostInfo = boot.host;
+        if (boot.approvalMode != null) {
+          _approvalMode = boot.approvalMode!;
+        }
+        remoteSessions = boot.sessions;
+        _applyRelayMachines(boot.relayMachines);
+        for (final q in boot.quotas) {
+          _quotasByEngine[q.engine] = q;
+        }
+        if (boot.antigravityProfiles != null) {
+          _antigravityProfiles = boot.antigravityProfiles!;
+          _activeAntigravityProfileId =
+              boot.activeAntigravityProfileId ?? _activeAntigravityProfileId;
+          _supportsAntigravityProfiles = true;
+        } else {
+          unawaited(refreshAntigravityProfiles());
+        }
+      } else {
+        final ok = await _client.healthCheck();
+        if (!ok) {
+          throw const AgentGatewayException('Gateway không phản hồi /health.');
+        }
+        final results = await Future.wait<dynamic>([
+          _client.fetchEngines(),
+          _client.fetchWorkspaces(),
+          _client.fetchApprovals(),
+          _client.fetchHostInfo(),
+          useSync
+              ? _client.syncAllSessions().catchError((_) => _client.fetchSessions())
+              : _client.fetchSessions(limit: 80),
+          _client.fetchRelayMachines(),
+        ]);
+        _engines = results[0] as List<AgentEngineStatus>;
+        _workspaces = results[1] as List<AgentWorkspaceInfo>;
+        _pendingApprovals = results[2] as List<AgentPendingApproval>;
+        hostInfo = results[3] as AgentHostInfo?;
+        remoteSessions = results[4] as List<AgentSessionSummary>;
+        _applyRelayMachines(results[5] as List<AgentRelayMachine>);
+        unawaited(refreshAntigravityProfiles());
+      }
+
+      if (hostInfo != null &&
+          (hostInfo.os.isNotEmpty ||
+              hostInfo.hostname.isNotEmpty ||
+              (hostInfo.displayName?.isNotEmpty ?? false))) {
+        _activeHostInfo = hostInfo;
+        if (hostInfo.approvalMode != null) {
+          _approvalMode = hostInfo.approvalMode!;
+        }
+        final remoteDisplayName = hostInfo.displayName?.trim() ?? '';
+        _hosts = _hosts.map((h) {
+          if (h.id != _activeHostId) return h;
+          final shouldAdoptRemoteName =
+              remoteDisplayName.isNotEmpty && !h.isCustomName;
+          return h.copyWith(
+            name: shouldAdoptRemoteName ? remoteDisplayName : h.name,
+            isCustomName: shouldAdoptRemoteName ? true : h.isCustomName,
+            osLabel: hostInfo!.os.isNotEmpty ? hostInfo.os : h.osLabel,
+            hostname:
+                hostInfo.hostname.isNotEmpty ? hostInfo.hostname : h.hostname,
+          );
+        }).toList();
+        unawaited(_persistHosts());
+      }
+
+      _mergeRemoteSessions(remoteSessions);
+      _selectedWorkspace ??= _workspaces.where((w) => w.hasGit).firstOrNull ??
+          _workspaces.firstOrNull;
+      _isConnected = true;
+      _lastConnectionError = null;
+      unawaited(_ensureGlobalSyncConnected());
+
+      final agyQuota = _quotasByEngine[AgentEngineId.antigravity];
+      if (agyQuota == null || agyQuota.groups.isEmpty) {
+        Future<void>.delayed(const Duration(seconds: 4), () {
+          if (!_disposed && _isConnected) {
+            unawaited(refreshQuota());
+          }
+        });
+      }
+
+      if (_activeSession == null && _sessions.isNotEmpty) {
+        final candidate = workingShelfSessions.firstOrNull ?? _sessions.first;
+        unawaited(openSession(candidate));
+      }
+    } catch (e) {
+      _isConnected = false;
+      _lastConnectionError = e.toString();
+    } finally {
+      _isRefreshing = false;
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  Future<void> refreshQuota({
+    bool force = false,
+    AgentEngineId? engine,
+    String? sessionId,
+  }) async {
+    if (!_isConnected && _token.isEmpty) return;
+    _isRefreshingQuota = true;
+    if (!_disposed) notifyListeners();
+    try {
+      final list = await _client.fetchQuotas(
+        engine: engine,
+        sessionId: sessionId ?? _activeSession?.sessionId,
+        profile: _selectedEngine == AgentEngineId.hermes ? _selectedHermesProfile : null,
+        refresh: force,
+      );
+      for (final item in list) {
+        _quotasByEngine[item.engine] = item;
+      }
+    } finally {
+      _isRefreshingQuota = false;
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  Future<bool> reconnectEngine(AgentEngineId engine) async {
+    _isReconnectingEngine = true;
+    _activeErrorMessage = null;
+    if (!_disposed) notifyListeners();
+    try {
+      final updated = await _client.reconnectEngine(engine);
+      if (updated != null) {
+        _engines = _engines.map((e) => e.id == engine ? updated : e).toList();
+      }
+      unawaited(refreshQuota(force: true, engine: engine));
+      return true;
+    } catch (e) {
+      _activeErrorMessage = e.toString();
+      return false;
+    } finally {
+      _isReconnectingEngine = false;
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  Future<void> refreshAntigravityProfiles() async {
+    if (_token.isEmpty) return;
+    try {
+      final res = await _client.fetchAntigravityProfiles();
+      if (res != null) {
+        _activeAntigravityProfileId = res.$1;
+        _antigravityProfiles = res.$2;
+        _supportsAntigravityProfiles = true;
+      } else {
+        _supportsAntigravityProfiles = false;
+      }
+      if (!_disposed) notifyListeners();
+    } catch (_) {}
+  }
+
+  Future<AntigravityProfileInfo?> createAntigravityProfile(String name) async {
+    _isManagingAntigravityProfile = true;
+    _activeErrorMessage = null;
+    if (!_disposed) notifyListeners();
+    try {
+      final (created, activeId, list) = await _client.createAntigravityProfile(name);
+      _activeAntigravityProfileId = activeId;
+      _antigravityProfiles = list;
+      _supportsAntigravityProfiles = true;
+      return created;
+    } catch (e) {
+      _activeErrorMessage = e.toString();
+      rethrow;
+    } finally {
+      _isManagingAntigravityProfile = false;
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  Future<bool> activateAntigravityProfile(String profileId) async {
+    _isManagingAntigravityProfile = true;
+    _activeErrorMessage = null;
+    if (!_disposed) notifyListeners();
+    try {
+      final (eng, activeId, list) =
+          await _client.activateAntigravityProfile(profileId);
+      _activeAntigravityProfileId = activeId;
+      _antigravityProfiles = list;
+      _supportsAntigravityProfiles = true;
+      if (eng != null) {
+        _engines = _engines
+            .map((e) => e.id == AgentEngineId.antigravity ? eng : e)
+            .toList();
+      }
+      _quotasByEngine.remove(AgentEngineId.antigravity);
+      unawaited(refreshQuota(force: true, engine: AgentEngineId.antigravity));
+      return true;
+    } catch (e) {
+      _activeErrorMessage = e.toString();
+      return false;
+    } finally {
+      _isManagingAntigravityProfile = false;
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  Future<bool> deleteAntigravityProfile(String profileId) async {
+    _isManagingAntigravityProfile = true;
+    _activeErrorMessage = null;
+    if (!_disposed) notifyListeners();
+    try {
+      final (eng, activeId, list) =
+          await _client.deleteAntigravityProfile(profileId);
+      _activeAntigravityProfileId = activeId;
+      _antigravityProfiles = list;
+      if (eng != null) {
+        _engines = _engines
+            .map((e) => e.id == AgentEngineId.antigravity ? eng : e)
+            .toList();
+      }
+      unawaited(refreshQuota(force: true, engine: AgentEngineId.antigravity));
+      return true;
+    } catch (e) {
+      _activeErrorMessage = e.toString();
+      return false;
+    } finally {
+      _isManagingAntigravityProfile = false;
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  Future<AntigravityLoginFlow> startAntigravityLogin(String profileId) async {
+    _activeErrorMessage = null;
+    return _client.startAntigravityLogin(profileId);
+  }
+
+  Future<bool> completeAntigravityLogin({
+    required String profileId,
+    required String flowId,
+    required String code,
+  }) async {
+    _isManagingAntigravityProfile = true;
+    _activeErrorMessage = null;
+    if (!_disposed) notifyListeners();
+    try {
+      final (eng, activeId, list) = await _client.completeAntigravityLogin(
+        profileId: profileId,
+        flowId: flowId,
+        code: code,
+      );
+      _activeAntigravityProfileId = activeId;
+      _antigravityProfiles = list;
+      _supportsAntigravityProfiles = true;
+      if (eng != null) {
+        _engines = _engines
+            .map((e) => e.id == AgentEngineId.antigravity ? eng : e)
+            .toList();
+      }
+      _quotasByEngine.remove(AgentEngineId.antigravity);
+      unawaited(refreshQuota(force: true, engine: AgentEngineId.antigravity));
+      return true;
+    } catch (e) {
+      _activeErrorMessage = e.toString();
+      rethrow;
+    } finally {
+      _isManagingAntigravityProfile = false;
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  Future<void> cancelAntigravityLogin(String flowId) async {
+    await _client.cancelAntigravityLogin(flowId);
+  }
+
+  Future<bool> logoutAntigravityProfile(String profileId) async {
+    _isManagingAntigravityProfile = true;
+    _activeErrorMessage = null;
+    if (!_disposed) notifyListeners();
+    try {
+      final (eng, activeId, list) =
+          await _client.logoutAntigravityProfile(profileId);
+      _activeAntigravityProfileId = activeId;
+      _antigravityProfiles = list;
+      if (eng != null) {
+        _engines = _engines
+            .map((e) => e.id == AgentEngineId.antigravity ? eng : e)
+            .toList();
+      }
+      if (profileId == activeId) {
+        _quotasByEngine.remove(AgentEngineId.antigravity);
+      }
+      return true;
+    } catch (e) {
+      _activeErrorMessage = e.toString();
+      return false;
+    } finally {
+      _isManagingAntigravityProfile = false;
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  void _mergeRemoteSessions(List<AgentSessionSummary> remote) {
+    final byId = <String, AgentSessionSummary>{};
+    for (final s in _sessions) {
+      byId[s.sessionId] = s;
+    }
+    for (final r in remote) {
+      final local = byId[r.sessionId];
+      if (local != null) {
+        byId[r.sessionId] = r.copyWith(
+          cwd: r.cwd.isNotEmpty ? r.cwd : local.cwd,
+          title: (r.title.isNotEmpty && !r.title.startsWith(r.sessionId))
+              ? r.title
+              : local.title,
+          lastMessagePreview: local.lastMessagePreview ?? r.lastMessagePreview,
+        );
+      } else {
+        byId[r.sessionId] = r;
+      }
+    }
+    final merged = byId.values.toList()
+      ..sort((a, b) => (b.updatedAt ?? '').compareTo(a.updatedAt ?? ''));
+    _sessions = merged.take(100).toList();
+    unawaited(_localStore.saveSessions(_activeHostId, _sessions));
+  }
+
+  Future<void> loadSessions({AgentEngineId? engine}) async {
+    try {
+      final profile =
+          engine == AgentEngineId.hermes ? _selectedHermesProfile : null;
+      final list = await _client.fetchSessions(engine: engine, profile: profile);
+      _mergeRemoteSessions(list);
+      _lastConnectionError = null;
+    } catch (e) {
+      _lastConnectionError = e.toString();
+    }
+    if (!_disposed) notifyListeners();
+  }
+
+  Future<void> startNewSession({
+    AgentEngineId? engine,
+    AgentWorkspaceInfo? workspace,
+    String? title,
+    String? model,
+    String? hermesProfile,
+  }) async {
+    final targetEngine = engine ?? _selectedEngine;
+    final targetWs = workspace ?? _selectedWorkspace;
+    if (workspace != null) _selectedWorkspace = workspace;
+    if (model != null) _selectedModelId = model;
+    if (hermesProfile != null) _selectedHermesProfile = hermesProfile;
+    _selectedEngine = targetEngine;
+    _activeErrorMessage = null;
+    notifyListeners();
+
+    try {
+      final profile =
+          targetEngine == AgentEngineId.hermes ? _selectedHermesProfile : null;
+      final (session, models) = await _client.createSession(
+        engine: targetEngine,
+        cwd: targetWs?.path,
+        title: (title != null && title.trim().isNotEmpty) ? title.trim() : null,
+        profile: profile,
+        model: _selectedModelId,
+      );
+      if (models.isNotEmpty) {
+        _engines = _engines
+            .map((e) => e.id == targetEngine ? e.copyWith(models: models) : e)
+            .toList();
+      }
+      final enriched = session.copyWith(
+        cwd: session.cwd.isNotEmpty ? session.cwd : (targetWs?.path ?? ''),
+        updatedAt: session.updatedAt ?? DateTime.now().toUtc().toIso8601String(),
+      );
+      _sessions = [
+        enriched,
+        ..._sessions.where((s) => s.sessionId != enriched.sessionId),
+      ];
+      unawaited(_localStore.saveSessions(_activeHostId, _sessions));
+
+      await openSession(enriched);
+    } catch (e) {
+      _activeErrorMessage = e.toString();
+    }
+    if (!_disposed) notifyListeners();
+  }
+
+  Future<void> openSessionById(String sessionId) async {
+    final targetId = sessionId.trim();
+    if (targetId.isEmpty) return;
+    var match = _sessions.where((s) => s.sessionId == targetId).firstOrNull;
+    if (match == null && _isConnected) {
+      await refreshAll();
+      match = _sessions.where((s) => s.sessionId == targetId).firstOrNull;
+    }
+    if (match != null) {
+      await openSession(match);
+      setTabIndex(1);
+    }
+  }
+
+  void _syncLiveStatusBadge() {
+    final approvals = _pendingApprovals.length;
+    final running = _sessions.where((s) => s.status == 'running').length;
+    if (approvals > 0) {
+      liveStatusSummary.value = '$approvals chờ duyệt';
+    } else if (running > 0) {
+      liveStatusSummary.value = '$running đang chạy';
+    } else {
+      liveStatusSummary.value = null;
+    }
+  }
+
+  void _notifyApprovalNeeded(AgentPendingApproval apr) {
+    HapticFeedback.heavyImpact();
+    final cmdText = apr.command.trim().isNotEmpty
+        ? apr.command.trim()
+        : apr.description.trim();
+    final body = cmdText.isNotEmpty
+        ? '${apr.engine.displayName}: ${apr.title} — ${cmdText.length > 120 ? '${cmdText.substring(0, 120)}…' : cmdText}'
+        : '${apr.engine.displayName}: ${apr.title}';
+    unawaited(
+      DesktopNotificationService.instance.showNotification(
+        eventKey: 'agent_approval_${apr.requestId}',
+        title: 'AI Agent cần bạn đồng ý',
+        body: body,
+        subtitle: apr.engine.displayName,
+        sessionId: apr.sessionId,
+        isTimeSensitive: true,
+      ),
+    );
+  }
+
+  void _notifySessionFinished({
+    required String sessionId,
+    required AgentEngineId engine,
+    required String stopReason,
+    required String eventKey,
+    String preview = '',
+    String sessionTitle = '',
+  }) {
+    final reason = stopReason.trim().toLowerCase();
+    if (reason == 'cancelled') return;
+    final isEmptyTurn = reason == 'empty_turn';
+    final isError = reason == 'error' || isEmptyTurn;
+    HapticFeedback.mediumImpact();
+    final title = isEmptyTurn
+        ? 'AI Agent dừng giữa chừng (${engine.displayName})'
+        : (isError
+            ? 'AI Agent gặp lỗi (${engine.displayName})'
+            : 'AI Agent đã hoàn thành (${engine.displayName})');
+    final cleanPreview = preview.trim();
+    final body = cleanPreview.isNotEmpty
+        ? (cleanPreview.length > 150
+            ? '${cleanPreview.substring(0, 150)}…'
+            : cleanPreview)
+        : (isEmptyTurn
+            ? 'AI dừng trước khi xuất phản hồi. Mở phiên và gửi "tiếp tục" để chạy nốt.'
+            : (sessionTitle.trim().isNotEmpty
+                ? 'Phiên "${sessionTitle.trim()}" đã làm xong. Chạm để xem kết quả.'
+                : 'Tác vụ đã hoàn tất. Chạm để xem kết quả.'));
+    unawaited(
+      DesktopNotificationService.instance.showNotification(
+        eventKey: eventKey,
+        title: title,
+        body: body,
+        subtitle: engine.displayName,
+        sessionId: sessionId,
+        isTimeSensitive: isError,
+      ),
+    );
+  }
+
+  Future<void> openSession(AgentSessionSummary session) async {
+    _stopRunPolling();
+    await _saveCurrentTimelineToDisk();
+    await _disconnectStream();
+
+    _activeSession = session;
+    _selectedEngine = session.engine;
+    if (session.profile != null && session.profile!.isNotEmpty) {
+      _selectedHermesProfile = session.profile!;
+    }
+    if (session.cwd.isNotEmpty) {
+      final matchingWs = _workspaces.where((w) => w.path == session.cwd).firstOrNull;
+      if (matchingWs != null) {
+        _selectedWorkspace = matchingWs;
+      }
+      final isAllowedCwd = _workspaces.any(
+        (w) =>
+            session.cwd == w.path ||
+            session.cwd.startsWith('${w.path}/') ||
+            session.cwd.startsWith('${w.path}\\'),
+      );
+      if (isAllowedCwd) {
+        unawaited(loadGitStatus(session.cwd));
+      }
+    }
+
+    // Load cached timeline immediately so Project A <-> Project B switch is instant
+    final cached = _timelineCache[session.sessionId] ??
+        await _localStore.loadTimeline(_activeHostId, session.sessionId);
+    _timeline = List<AgentTimelineItem>.from(cached);
+    _timelineCache[session.sessionId] = _timeline;
+    final cachedSeq = _lastSeqBySession[session.sessionId] ??
+        (_timeline.isNotEmpty
+            ? await _localStore.loadLastSeq(_activeHostId, session.sessionId)
+            : 0);
+    // If local cache has only tool calls with no assistant text yet, re-fetch full history
+    // from seq 0 so stale/broken caches self-heal automatically.
+    final cacheHasAssistantText = _timeline.any(
+      (item) =>
+          item.role == AgentTimelineRole.assistant &&
+          item.content.trim().isNotEmpty,
+    );
+    _lastSeq = (_timeline.isEmpty || !cacheHasAssistantText) ? 0 : cachedSeq;
+    _isRunning = session.status == 'running';
+    _liveStatusMessage = null;
+    _activeErrorMessage = null;
+    notifyListeners();
+
+    try {
+      final requestedAfterSeq = _lastSeq;
+      final (history, events, latestSeq) = await _client.fetchMessages(
+        engine: session.engine,
+        sessionId: session.sessionId,
+        profile: session.profile,
+        afterSeq: requestedAfterSeq,
+      );
+      if (history.isNotEmpty && requestedAfterSeq == 0) {
+        final historyTextCount = history
+            .where((m) =>
+                (m['role'] == 'user' || m['role'] == 'assistant') &&
+                (m['content'] ?? '').toString().trim().isNotEmpty)
+            .length;
+        final localTextCount = _timeline
+            .where((item) =>
+                (item.role == AgentTimelineRole.user ||
+                    item.role == AgentTimelineRole.assistant) &&
+                item.content.trim().isNotEmpty)
+            .length;
+        final canReplaceHistory = _timeline.isEmpty ||
+            _timeline.every((item) => item.id.startsWith('hist-')) ||
+            !cacheHasAssistantText ||
+            historyTextCount > localTextCount ||
+            (_timeline.isNotEmpty &&
+                _timeline.last.role == AgentTimelineRole.tool &&
+                history.last['role'] == 'assistant');
+        if (canReplaceHistory) {
+          _timeline
+            ..clear()
+            ..addAll([
+              for (var i = 0; i < history.length; i++)
+                AgentTimelineItem(
+                  id: 'hist-$i',
+                  role: switch ((history[i]['role'] ?? 'assistant').toString()) {
+                    'user' => AgentTimelineRole.user,
+                    'tool' => AgentTimelineRole.tool,
+                    'system' => AgentTimelineRole.system,
+                    _ => AgentTimelineRole.assistant,
+                  },
+                  title: history[i]['title']?.toString(),
+                  status: history[i]['status']?.toString(),
+                  content: (history[i]['content'] ?? '').toString(),
+                  thought: (history[i]['thought'] ?? '').toString(),
+                ),
+            ]);
+        }
+      }
+      for (final ev in events) {
+        _applyEvent(ev, isReplay: true);
+      }
+      // Advance `_lastSeq` to `latestSeq` only when we didn't leave an unloaded gap
+      // (i.e. history covered all completed turns with no extra events, or events reached latestSeq).
+      if (events.isEmpty && latestSeq > _lastSeq) {
+        _lastSeq = latestSeq;
+        _lastSeqBySession[session.sessionId] = latestSeq;
+      } else if (events.isNotEmpty && events.last.seq >= latestSeq && latestSeq > _lastSeq) {
+        _lastSeq = latestSeq;
+        _lastSeqBySession[session.sessionId] = latestSeq;
+      }
+      await _saveCurrentTimelineToDisk();
+      if (session.engine != AgentEngineId.antigravity) {
+        unawaited(refreshQuota(engine: session.engine, sessionId: session.sessionId));
+      }
+    } catch (e) {
+      if (_timeline.isEmpty) {
+        _activeErrorMessage = e.toString();
+      }
+    }
+    if (_disposed || _activeSession?.sessionId != session.sessionId) return;
+    notifyListeners();
+
+    // Open WebSocket starting strictly from up-to-date `_lastSeq` so we never
+    // double-replay hundreds of historical events over both HTTP and WS.
+    unawaited(_connectStream(session.sessionId));
+    if (_isRunning && _ws == null) {
+      _startRunPolling(session);
+    }
+  }
+
+  Future<void> deleteSession(AgentSessionSummary session) async {
+    try {
+      await _client.deleteSession(
+        engine: session.engine,
+        sessionId: session.sessionId,
+      );
+    } catch (_) {}
+    _sessions = _sessions.where((s) => s.sessionId != session.sessionId).toList();
+    _timelineCache.remove(session.sessionId);
+    _lastSeqBySession.remove(session.sessionId);
+    await _localStore.saveSessions(_activeHostId, _sessions);
+    await _localStore.deleteTimeline(_activeHostId, session.sessionId);
+
+    if (_activeSession?.sessionId == session.sessionId) {
+      await _disconnectStream();
+      _activeSession = null;
+      _timeline = [];
+      _lastSeq = 0;
+      _isRunning = false;
+    }
+    if (!_disposed) notifyListeners();
+  }
+
+  Future<void> sendPrompt(String rawText) async {
+    final text = rawText.trim();
+    if (text.isEmpty && _pendingAttachments.isEmpty) return;
+    _activeErrorMessage = null;
+
+    if (!_isConnected) {
+      await refreshAll();
+      if (!_isConnected) {
+        _activeErrorMessage = _lastConnectionError ??
+            'Chưa kết nối tới ${activeHost?.name ?? _baseUrl}. Kiểm tra Gateway hoặc tab Máy chủ.';
+        if (!_disposed) notifyListeners();
+        return;
+      }
+    }
+
+    if (_activeSession == null || _activeSession!.engine != _selectedEngine) {
+      await startNewSession(engine: _selectedEngine);
+    }
+    final session = _activeSession;
+    if (session == null) {
+      _activeErrorMessage ??=
+          'Không tạo được phiên làm việc mới trên ${_selectedEngine.displayName}.';
+      if (!_disposed) notifyListeners();
+      return;
+    }
+
+    HapticFeedback.lightImpact();
+
+    if (_isRunning && session.engine == AgentEngineId.hermes && _pendingAttachments.isEmpty) {
+      try {
+        await _client.steer(
+          engine: AgentEngineId.hermes,
+          sessionId: session.sessionId,
+          text: text,
+        );
+        _timeline.add(
+          AgentTimelineItem(
+            id: 'steer-${DateTime.now().microsecondsSinceEpoch}',
+            role: AgentTimelineRole.system,
+            content: 'Điều hướng: $text',
+          ),
+        );
+        unawaited(_saveCurrentTimelineToDisk());
+      } catch (e) {
+        _activeErrorMessage = e.toString();
+      }
+      if (!_disposed) notifyListeners();
+      return;
+    }
+
+    String? rawCwd = session.cwd.isNotEmpty ? session.cwd : _selectedWorkspace?.path;
+    final hostOs = (activeHost?.osLabel ?? _activeHostInfo?.os ?? '').toLowerCase();
+    if (rawCwd != null && rawCwd.isNotEmpty) {
+      final isWindowsHost = hostOs.contains('win');
+      final looksPosixMac = rawCwd.startsWith('/Users/') || rawCwd.startsWith('/home/');
+      final looksWinPath = rawCwd.length >= 2 && rawCwd[1] == ':';
+      if ((isWindowsHost && looksPosixMac) || (!isWindowsHost && hostOs.isNotEmpty && looksWinPath)) {
+        rawCwd = _selectedWorkspace?.path;
+      }
+    }
+    final targetCwd = rawCwd;
+    final uploaded = <AgentAttachment>[];
+    if (_pendingAttachments.isNotEmpty) {
+      _isUploadingAttachments = true;
+      notifyListeners();
+      try {
+        for (final item in List<AgentPendingAttachment>.from(_pendingAttachments)) {
+          final att = await _client.uploadAttachment(
+            engine: session.engine,
+            sessionId: session.sessionId,
+            filePath: item.localPath,
+            filename: item.filename,
+            cwd: targetCwd,
+          );
+          uploaded.add(att);
+        }
+        _pendingAttachments.clear();
+      } catch (e) {
+        _isUploadingAttachments = false;
+        _activeErrorMessage = 'Lỗi tải tệp lên: $e';
+        if (!_disposed) notifyListeners();
+        return;
+      }
+      _isUploadingAttachments = false;
+    }
+
+    final displayText = text.isNotEmpty
+        ? text
+        : 'Đã gửi ${uploaded.length} tệp đính kèm';
+
+    _timeline.add(
+      AgentTimelineItem(
+        id: 'local-user-${DateTime.now().microsecondsSinceEpoch}',
+        role: AgentTimelineRole.user,
+        content: displayText,
+        attachments: uploaded,
+      ),
+    );
+    _isRunning = true;
+    _liveStatusMessage = 'Đang gửi yêu cầu…';
+    _updateSessionMeta(
+      session.sessionId,
+      preview: displayText,
+      status: 'running',
+    );
+    notifyListeners();
+
+    try {
+      await _client.sendPrompt(
+        engine: session.engine,
+        sessionId: session.sessionId,
+        prompt: text,
+        cwd: targetCwd,
+        profile: session.profile ??
+            (session.engine == AgentEngineId.hermes
+                ? _selectedHermesProfile
+                : null),
+        model: _selectedModelId,
+        attachments: uploaded,
+      );
+      unawaited(_saveCurrentTimelineToDisk());
+      _startRunPolling(session);
+      if (_ws == null) {
+        unawaited(_connectStream(session.sessionId));
+      }
+    } catch (e) {
+      _isRunning = false;
+      _stopRunPolling();
+      _updateSessionMeta(session.sessionId, status: 'idle');
+      _activeErrorMessage = e.toString();
+    }
+    if (!_disposed) notifyListeners();
+  }
+
+  void _updateSessionMeta(
+    String sessionId, {
+    String? preview,
+    String? status,
+  }) {
+    final now = DateTime.now().toUtc().toIso8601String();
+    _sessions = _sessions.map((s) {
+      if (s.sessionId != sessionId) return s;
+      return s.copyWith(
+        lastMessagePreview: preview ?? s.lastMessagePreview,
+        status: status ?? s.status,
+        updatedAt: now,
+      );
+    }).toList()
+      ..sort((a, b) => (b.updatedAt ?? '').compareTo(a.updatedAt ?? ''));
+
+    if (_activeSession?.sessionId == sessionId) {
+      _activeSession = _sessions.where((s) => s.sessionId == sessionId).firstOrNull;
+    }
+    unawaited(_localStore.saveSessions(_activeHostId, _sessions));
+  }
+
+  Future<void> _saveCurrentTimelineToDisk() async {
+    final sid = _activeSession?.sessionId;
+    if (sid == null) return;
+    _timelineCache[sid] = List<AgentTimelineItem>.from(_timeline);
+    _lastSeqBySession[sid] = _lastSeq;
+    await _localStore.saveTimeline(_activeHostId, sid, _timeline);
+    await _localStore.saveLastSeq(_activeHostId, sid, _lastSeq);
+  }
+
+  Future<void> stopActiveRun() async {
+    final session = _activeSession;
+    if (session == null) return;
+    try {
+      await _client.stop(
+        engine: session.engine,
+        sessionId: session.sessionId,
+      );
+    } catch (e) {
+      _activeErrorMessage = e.toString();
+    } finally {
+      _isRunning = false;
+      _stopRunPolling();
+      _updateSessionMeta(session.sessionId, status: 'idle');
+    }
+    if (!_disposed) notifyListeners();
+  }
+
+  Future<void> refreshApprovals() async {
+    try {
+      _pendingApprovals = await _client.fetchApprovals();
+    } catch (e) {
+      _lastConnectionError = e.toString();
+    }
+    if (!_disposed) notifyListeners();
+  }
+
+  Future<void> setApprovalMode(String mode) async {
+    if (mode != 'auto' && mode != 'auto_safe' && mode != 'manual') return;
+    _approvalMode = mode;
+    _isUpdatingApprovalMode = true;
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('agent_approval_mode', mode);
+      if (_isConnected && _token.isNotEmpty) {
+        final confirmed = await _client.setApprovalMode(mode);
+        _approvalMode = confirmed;
+        if (_approvalMode == 'auto' && _pendingApprovals.isNotEmpty) {
+          final toResolve = List<AgentPendingApproval>.from(_pendingApprovals);
+          for (final item in toResolve) {
+            await respondApproval(item, 'always');
+          }
+        } else {
+          await refreshApprovals();
+        }
+      }
+    } catch (e) {
+      _activeErrorMessage = e.toString();
+    } finally {
+      _isUpdatingApprovalMode = false;
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  Future<void> respondApproval(
+    AgentPendingApproval approval,
+    String choice,
+  ) async {
+    // Optimistically remove card immediately so stale taps can never lock the UI.
+    _pendingApprovals = _pendingApprovals
+        .where((a) => a.requestId != approval.requestId)
+        .toList();
+    if (!_disposed) notifyListeners();
+
+    try {
+      await _client.respondApproval(
+        requestId: approval.requestId,
+        choice: choice,
+      );
+      HapticFeedback.mediumImpact();
+    } on AgentGatewayException catch (e) {
+      final msgLower = e.message.toLowerCase();
+      final isStale = e.statusCode == 404 ||
+          e.statusCode == 409 ||
+          msgLower.contains('not found') ||
+          msgLower.contains('already resolved') ||
+          msgLower.contains('no longer active');
+      if (isStale) {
+        // Already resolved or expired on Gateway — do not show noisy 404 error banner.
+        unawaited(refreshApprovals());
+      } else {
+        _activeErrorMessage = e.toString();
+      }
+    } catch (e) {
+      _activeErrorMessage = e.toString();
+    }
+    if (!_disposed) notifyListeners();
+  }
+
+  Future<void> _connectStream(String sessionId) async {
+    await _disconnectStream();
+    try {
+      final ws = await _client.connectWebSocket(
+        sessionId: sessionId,
+        afterSeq: _lastSeq,
+      );
+      if (_disposed || _activeSession?.sessionId != sessionId) {
+        await ws.close();
+        return;
+      }
+      _ws = ws;
+      // Stop HTTP fallback polling once live WebSocket stream is active (eliminates after_seq=0 spam).
+      _stopRunPolling();
+      _wsSub = ws.listen(
+        (raw) {
+          if (raw is! String) return;
+          try {
+            final decoded = jsonDecode(raw);
+            if (decoded is Map<String, dynamic> && decoded.containsKey('seq')) {
+              final ev = AgentStreamEvent.fromJson(decoded);
+              final isDeltaOnly = ev.type == 'message.delta' || ev.type == 'thought.delta';
+              final hadStreamingBubble = _timeline.isNotEmpty &&
+                  _timeline.last.role == AgentTimelineRole.assistant &&
+                  _timeline.last.isStreaming;
+              _applyEvent(ev);
+              if (_disposed) return;
+              if (isDeltaOnly && hadStreamingBubble) {
+                _scheduleStreamTick();
+              } else if (ev.type == 'done' ||
+                  ev.type == 'error' ||
+                  ev.type == 'approval.request') {
+                _flushStreamTickNow();
+                _wsNotifyTimer?.cancel();
+                _wsNotifyTimer = null;
+                notifyListeners();
+              } else {
+                _flushStreamTickNow();
+                _scheduleCoalescedNotify();
+              }
+            }
+          } catch (_) {}
+        },
+        onError: (_) => _scheduleReconnect(sessionId),
+        onDone: () => _scheduleReconnect(sessionId),
+      );
+      _pingTimer = Timer.periodic(const Duration(seconds: 20), (_) {
+        try {
+          _ws?.add(jsonEncode({'type': 'ping'}));
+        } catch (_) {}
+      });
+    } catch (_) {
+      _scheduleReconnect(sessionId);
+    }
+  }
+
+  void _scheduleReconnect(String sessionId) {
+    _ws = null;
+    if (_disposed || _activeSession?.sessionId != sessionId) return;
+    if (_isRunning && _pollTimer == null) {
+      _startRunPolling(_activeSession!);
+    }
+    _reconnectTimer?.cancel();
+    _reconnectTimer = Timer(const Duration(seconds: 2), () {
+      if (!_disposed && _activeSession?.sessionId == sessionId) {
+        unawaited(_connectStream(sessionId));
+      }
+    });
+  }
+
+  void _startRunPolling(AgentSessionSummary session) {
+    _stopRunPolling();
+    _pollTimer = Timer.periodic(
+      const Duration(seconds: 2),
+      (_) => unawaited(_pollActiveRun(session)),
+    );
+  }
+
+  void _stopRunPolling() {
+    _pollTimer?.cancel();
+    _pollTimer = null;
+  }
+
+  Future<void> _pollActiveRun(AgentSessionSummary session) async {
+    if (_disposed ||
+        !_isRunning ||
+        _ws != null ||
+        _activeSession?.sessionId != session.sessionId) {
+      _stopRunPolling();
+      return;
+    }
+    try {
+      final (_, events, latestSeq) = await _client.fetchMessages(
+        engine: session.engine,
+        sessionId: session.sessionId,
+        profile: session.profile,
+        afterSeq: _lastSeq,
+        includeHistory: _timeline.isEmpty,
+      );
+      if (events.isEmpty) {
+        if (latestSeq > _lastSeq) {
+          _lastSeq = latestSeq;
+          _lastSeqBySession[session.sessionId] = latestSeq;
+        }
+        return;
+      }
+      for (final ev in events) {
+        _applyEvent(ev, isReplay: true);
+      }
+      if (!_isRunning) {
+        _stopRunPolling();
+      }
+      if (!_disposed) notifyListeners();
+    } catch (_) {}
+  }
+
+  Future<void> _disconnectStream() async {
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
+    _pingTimer?.cancel();
+    _pingTimer = null;
+    await _wsSub?.cancel();
+    _wsSub = null;
+    try {
+      await _ws?.close();
+    } catch (_) {}
+    _ws = null;
+  }
+
+  void _applyEvent(AgentStreamEvent event, {bool isReplay = false}) {
+    if (event.seq <= _lastSeq) return;
+    _lastSeq = event.seq;
+    _lastSeqBySession[event.sessionId] = event.seq;
+
+    switch (event.type) {
+      case 'user.message':
+        final text = (event.data['text'] ?? '').toString();
+        final rawAtt = (event.data['attachments'] as List?) ?? const [];
+        final parsedAtt = rawAtt
+            .whereType<Map<String, dynamic>>()
+            .map(AgentAttachment.fromJson)
+            .toList();
+        final optimisticIdx = _timeline.lastIndexWhere(
+          (item) => item.id.startsWith('local-user-') && item.content == text,
+        );
+        if (optimisticIdx >= 0) {
+          _timeline[optimisticIdx] = AgentTimelineItem(
+            id: 'ev-${event.seq}',
+            role: AgentTimelineRole.user,
+            content: text,
+            attachments: _timeline[optimisticIdx].attachments.isNotEmpty
+                ? _timeline[optimisticIdx].attachments
+                : parsedAtt,
+          );
+        } else if (!_timeline.any((item) => item.id == 'ev-${event.seq}')) {
+          _timeline.add(
+            AgentTimelineItem(
+              id: 'ev-${event.seq}',
+              role: AgentTimelineRole.user,
+              content: text,
+              attachments: parsedAtt,
+            ),
+          );
+        }
+      case 'thought.delta':
+        final delta = (event.data['delta'] ?? '').toString();
+        _appendAssistant(delta: '', thoughtDelta: delta, streaming: true);
+      case 'message.delta':
+        final delta = (event.data['delta'] ?? '').toString();
+        _appendAssistant(delta: delta, thoughtDelta: '', streaming: true);
+      case 'message.final':
+        final text = (event.data['text'] ?? '').toString();
+        if (_timeline.isNotEmpty &&
+            _timeline.last.role == AgentTimelineRole.assistant) {
+          if (_timeline.last.content.isEmpty) {
+            _timeline.last.content = text;
+          }
+          _timeline.last.isStreaming = false;
+        } else if (text.isNotEmpty) {
+          _timeline.add(
+            AgentTimelineItem(
+              id: 'ev-${event.seq}',
+              role: AgentTimelineRole.assistant,
+              content: text,
+            ),
+          );
+        }
+      case 'tool.started':
+      case 'tool.updated':
+      case 'tool.completed':
+        final callId = (event.data['tool_call_id'] ?? 'tool-${event.seq}').toString();
+        final title = (event.data['title'] ?? 'Tool').toString();
+        final status = (event.data['status'] ?? 'running').toString();
+        final preview = (event.data['preview'] ?? '').toString();
+        final idx = _timeline.indexWhere((item) => item.id == 'tool-$callId');
+        if (idx >= 0) {
+          _timeline[idx].status = status;
+          if (preview.isNotEmpty) _timeline[idx].content = preview;
+        } else {
+          _timeline.add(
+            AgentTimelineItem(
+              id: 'tool-$callId',
+              role: AgentTimelineRole.tool,
+              title: title,
+              status: status,
+              content: preview,
+            ),
+          );
+        }
+      case 'approval.request':
+        if (isReplay) break;
+        final apr = AgentPendingApproval.fromJson(event.data);
+        if (_approvalMode == 'auto') {
+          unawaited(respondApproval(apr, 'always'));
+          break;
+        }
+        if (!_pendingApprovals.any((a) => a.requestId == apr.requestId)) {
+          _pendingApprovals = [apr, ..._pendingApprovals];
+          _syncLiveStatusBadge();
+          _notifyApprovalNeeded(apr);
+        }
+      case 'approval.resolved':
+        final reqId = (event.data['request_id'] ?? '').toString();
+        _pendingApprovals =
+            _pendingApprovals.where((a) => a.requestId != reqId).toList();
+        _syncLiveStatusBadge();
+      case 'status':
+        final s = event.data['status']?.toString();
+        final statusMsg = event.data['message']?.toString().trim();
+        if (statusMsg != null && statusMsg.isNotEmpty) {
+          _liveStatusMessage = statusMsg;
+        }
+        if (s != null) {
+          _isRunning = s == 'running';
+          if (!_isRunning) _liveStatusMessage = null;
+          _updateSessionMeta(event.sessionId, status: s);
+          _syncLiveStatusBadge();
+        }
+      case 'error':
+        _activeErrorMessage =
+            (event.data['message'] ?? 'Lỗi không xác định từ Agent').toString();
+        _isRunning = false;
+        _liveStatusMessage = null;
+        _stopRunPolling();
+        _pendingApprovals = _pendingApprovals
+            .where((a) => a.sessionId != event.sessionId)
+            .toList();
+        _updateSessionMeta(event.sessionId, status: 'idle');
+        _syncLiveStatusBadge();
+      case 'done':
+        _isRunning = false;
+        _liveStatusMessage = null;
+        _stopRunPolling();
+        _pendingApprovals = _pendingApprovals
+            .where((a) => a.sessionId != event.sessionId)
+            .toList();
+        String donePreview = '';
+        if (_timeline.isNotEmpty &&
+            _timeline.last.role == AgentTimelineRole.assistant) {
+          _timeline.last.isStreaming = false;
+          final preview = _timeline.last.content.trim();
+          donePreview = preview;
+          if (preview.isNotEmpty) {
+            _updateSessionMeta(
+              event.sessionId,
+              preview: preview.length > 90 ? '${preview.substring(0, 90)}…' : preview,
+              status: 'idle',
+            );
+          } else {
+            _updateSessionMeta(event.sessionId, status: 'idle');
+          }
+        } else {
+          _updateSessionMeta(event.sessionId, status: 'idle');
+        }
+        _syncLiveStatusBadge();
+        if (!isReplay) {
+          final stopReason = (event.data['stop_reason'] ?? 'completed').toString();
+          final sessTitle = _sessions
+                  .where((s) => s.sessionId == event.sessionId)
+                  .firstOrNull
+                  ?.title ??
+              '';
+          _notifySessionFinished(
+            sessionId: event.sessionId,
+            engine: event.engine,
+            stopReason: stopReason,
+            eventKey: 'agent_done_${event.eventId}',
+            preview: donePreview,
+            sessionTitle: sessTitle,
+          );
+          unawaited(_saveCurrentTimelineToDisk());
+          Future<void>.delayed(const Duration(milliseconds: 1200), () {
+            if (!_disposed && _isConnected) {
+              unawaited(refreshQuota(
+                force: event.engine == AgentEngineId.antigravity,
+                engine: event.engine,
+                sessionId: event.sessionId,
+              ));
+            }
+          });
+        } else {
+          _scheduleSaveTimeline();
+        }
+      default:
+        break;
+    }
+
+    if (!isReplay &&
+        (event.type == 'user.message' || event.type == 'message.final')) {
+      _scheduleSaveTimeline();
+    }
+  }
+
+  void _appendAssistant({
+    required String delta,
+    required String thoughtDelta,
+    required bool streaming,
+  }) {
+    if (_timeline.isNotEmpty &&
+        _timeline.last.role == AgentTimelineRole.assistant &&
+        _timeline.last.isStreaming) {
+      _timeline.last.content += delta;
+      _timeline.last.thought += thoughtDelta;
+      _timeline.last.isStreaming = streaming;
+    } else {
+      _timeline.add(
+        AgentTimelineItem(
+          id: 'asst-${DateTime.now().microsecondsSinceEpoch}',
+          role: AgentTimelineRole.assistant,
+          content: delta,
+          thought: thoughtDelta,
+          isStreaming: streaming,
+        ),
+      );
+    }
+  }
+
+  void _scheduleStreamTick() {
+    if (_streamTickTimer != null || _disposed) return;
+    _streamTickTimer = Timer(const Duration(milliseconds: 45), () {
+      _streamTickTimer = null;
+      if (!_disposed) {
+        streamTick.value++;
+      }
+    });
+  }
+
+  void _scheduleCoalescedNotify() {
+    if (_wsNotifyTimer != null || _disposed) return;
+    _wsNotifyTimer = Timer(const Duration(milliseconds: 60), () {
+      _wsNotifyTimer = null;
+      if (!_disposed) {
+        notifyListeners();
+      }
+    });
+  }
+
+  void _flushStreamTickNow() {
+    _streamTickTimer?.cancel();
+    _streamTickTimer = null;
+    if (!_disposed) {
+      streamTick.value++;
+    }
+  }
+
+  void _scheduleSaveTimeline() {
+    _saveDiskTimer?.cancel();
+    _saveDiskTimer = Timer(const Duration(milliseconds: 800), () {
+      _saveDiskTimer = null;
+      if (!_disposed) {
+        unawaited(_saveCurrentTimelineToDisk());
+      }
+    });
+  }
+
+  Future<void> _ensureGlobalSyncConnected() async {
+    if (_disposed || !_isConnected || _token.isEmpty) return;
+    if (_globalWs != null && _globalConnectedUrl == _baseUrl) return;
+    await _disconnectGlobalSync();
+    final targetUrl = _baseUrl;
+    try {
+      final ws = await _client.connectGlobalEventsWebSocket();
+      if (_disposed || _baseUrl != targetUrl) {
+        await ws.close();
+        return;
+      }
+      _globalWs = ws;
+      _globalConnectedUrl = targetUrl;
+      _globalWsSub = ws.listen(
+        (raw) {
+          if (raw is! String || _disposed) return;
+          try {
+            final decoded = jsonDecode(raw);
+            if (decoded is! Map<String, dynamic>) return;
+            final type = decoded['type']?.toString() ?? '';
+            final data = decoded['data'];
+            if (type == 'sessions.updated') {
+              _scheduleLightweightSessionsRefresh();
+            } else if (type == 'approval.request' && data is Map<String, dynamic>) {
+              final apr = AgentPendingApproval.fromJson(data);
+              if (apr.requestId.isNotEmpty) {
+                if (_approvalMode == 'auto') {
+                  unawaited(respondApproval(apr, 'always'));
+                } else if (!_pendingApprovals.any((a) => a.requestId == apr.requestId)) {
+                  _pendingApprovals = [apr, ..._pendingApprovals];
+                  _syncLiveStatusBadge();
+                  _notifyApprovalNeeded(apr);
+                  notifyListeners();
+                }
+              }
+            } else if (type == 'approval.resolved' && data is Map<String, dynamic>) {
+              final reqId = (data['request_id'] ?? '').toString();
+              if (reqId.isNotEmpty) {
+                _pendingApprovals =
+                    _pendingApprovals.where((a) => a.requestId != reqId).toList();
+                _syncLiveStatusBadge();
+                notifyListeners();
+              }
+            } else if (type == 'session.done' && data is Map<String, dynamic>) {
+              final sid = (data['session_id'] ?? '').toString();
+              final eng = AgentEngineId.fromWire(data['engine']?.toString());
+              final stopReason = (data['stop_reason'] ?? 'completed').toString();
+              final preview = (data['preview'] ?? '').toString();
+              final title = (data['title'] ?? '').toString();
+              final evId = (data['event_id'] ?? sid).toString();
+              if (sid.isNotEmpty) {
+                _updateSessionMeta(
+                  sid,
+                  status: 'idle',
+                  preview: preview.isNotEmpty
+                      ? (preview.length > 90 ? '${preview.substring(0, 90)}…' : preview)
+                      : null,
+                );
+                _syncLiveStatusBadge();
+                _notifySessionFinished(
+                  sessionId: sid,
+                  engine: eng,
+                  stopReason: stopReason,
+                  eventKey: 'agent_done_$evId',
+                  preview: preview,
+                  sessionTitle: title,
+                );
+                notifyListeners();
+              }
+            } else if (type == 'machines.updated' && data is Map<String, dynamic>) {
+              final rawList = (data['machines'] as List?) ?? const [];
+              final parsed = rawList
+                  .whereType<Map<String, dynamic>>()
+                  .map(AgentRelayMachine.fromJson)
+                  .where((m) => m.machineId.isNotEmpty)
+                  .toList();
+              _applyRelayMachines(parsed);
+              notifyListeners();
+            }
+          } catch (_) {}
+        },
+        onError: (_) => _scheduleGlobalReconnect(targetUrl),
+        onDone: () => _scheduleGlobalReconnect(targetUrl),
+      );
+      _globalPingTimer = Timer.periodic(const Duration(seconds: 25), (_) {
+        try {
+          _globalWs?.add('{"type":"ping"}');
+        } catch (_) {}
+      });
+    } catch (_) {
+      // Gateway < 1.4.0 or offline test host: stay quiet without error spam.
+    }
+  }
+
+  void _scheduleGlobalReconnect(String targetUrl) {
+    if (_disposed || _baseUrl != targetUrl) return;
+    _globalWs = null;
+    _globalConnectedUrl = null;
+    _globalReconnectTimer?.cancel();
+    _globalReconnectTimer = Timer(const Duration(seconds: 8), () {
+      if (!_disposed && _baseUrl == targetUrl && _isConnected) {
+        unawaited(_ensureGlobalSyncConnected());
+      }
+    });
+  }
+
+  void _scheduleLightweightSessionsRefresh() {
+    // Avoid rebuilding the whole UI while actively streaming inside the Chat tab.
+    if (_isRunning && _activeTabIndex == 1) return;
+    final now = DateTime.now();
+    if (_lastGlobalSessionsRefreshAt != null &&
+        now.difference(_lastGlobalSessionsRefreshAt!) < const Duration(seconds: 8)) {
+      return;
+    }
+    _globalSessionsDebounce?.cancel();
+    _globalSessionsDebounce = Timer(const Duration(milliseconds: 800), () async {
+      if (_disposed || !_isConnected || _token.isEmpty) return;
+      if (_isRunning && _activeTabIndex == 1) return;
+      _lastGlobalSessionsRefreshAt = DateTime.now();
+      try {
+        final beforeSig = _sessions
+            .take(40)
+            .map((s) => '${s.sessionId}:${s.status}:${s.updatedAt ?? ''}')
+            .join('|');
+        final remote = await _client.fetchSessions(limit: 40);
+        if (_disposed) return;
+        _mergeRemoteSessions(remote);
+        final afterSig = _sessions
+            .take(40)
+            .map((s) => '${s.sessionId}:${s.status}:${s.updatedAt ?? ''}')
+            .join('|');
+        if (afterSig != beforeSig) {
+          notifyListeners();
+        }
+      } catch (_) {}
+    });
+  }
+
+  Future<void> _disconnectGlobalSync() async {
+    _globalReconnectTimer?.cancel();
+    _globalReconnectTimer = null;
+    _globalPingTimer?.cancel();
+    _globalPingTimer = null;
+    _globalSessionsDebounce?.cancel();
+    _globalSessionsDebounce = null;
+    await _globalWsSub?.cancel();
+    _globalWsSub = null;
+    try {
+      await _globalWs?.close();
+    } catch (_) {}
+    _globalWs = null;
+    _globalConnectedUrl = null;
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _streamTickTimer?.cancel();
+    _wsNotifyTimer?.cancel();
+    _saveDiskTimer?.cancel();
+    _stopRunPolling();
+    unawaited(_saveCurrentTimelineToDisk());
+    unawaited(_disconnectStream());
+    unawaited(_disconnectGlobalSync());
+    streamTick.dispose();
+    _client.dispose();
+    super.dispose();
+  }
+}
