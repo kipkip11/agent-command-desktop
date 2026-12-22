@@ -1049,6 +1049,7 @@ class AgentUserAccount {
 class AgentSyncProfile {
   const AgentSyncProfile({
     this.activeMachineId,
+    this.activeSessionId,
     this.selectedEngine,
     this.ttsVoiceId,
     this.approvalMode,
@@ -1059,6 +1060,7 @@ class AgentSyncProfile {
   });
 
   final String? activeMachineId;
+  final String? activeSessionId;
   final String? selectedEngine;
   final String? ttsVoiceId;
   final String? approvalMode;
@@ -1082,6 +1084,7 @@ class AgentSyncProfile {
     }
     return AgentSyncProfile(
       activeMachineId: prefs['active_machine_id']?.toString(),
+      activeSessionId: prefs['active_session_id']?.toString(),
       selectedEngine: prefs['selected_engine']?.toString(),
       ttsVoiceId: prefs['tts_voice_id']?.toString(),
       approvalMode: prefs['approval_mode']?.toString(),

@@ -57,7 +57,8 @@ class AgentDesktopShell extends StatefulWidget {
   State<AgentDesktopShell> createState() => _AgentDesktopShellState();
 }
 
-class _AgentDesktopShellState extends State<AgentDesktopShell> {
+class _AgentDesktopShellState extends State<AgentDesktopShell>
+    with WidgetsBindingObserver {
   final TextEditingController _searchCtrl = TextEditingController();
   final FocusNode _searchFocus = FocusNode();
   final Set<String> _collapsedProjects = <String>{};
@@ -73,11 +74,20 @@ class _AgentDesktopShellState extends State<AgentDesktopShell> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _noticeSub = DesktopNotificationService.instance.notices.listen(_onNotice);
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(widget.state.syncOnResume());
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _noticeSub?.cancel();
     _noticeTimer?.cancel();
     _searchCtrl.dispose();

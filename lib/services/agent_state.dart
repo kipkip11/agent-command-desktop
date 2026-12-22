@@ -30,7 +30,9 @@ class AgentState extends ChangeNotifier {
   static const String _prefActiveHostKey = 'agent_command_active_host_v1';
   static const String _prefRelayAliasesKey = 'agent_command_relay_aliases_v1';
   static const String _prefTtsVoiceKey = 'agent_command_tts_voice_v1';
+  static const String _prefAccountHubUrlKey = 'agent_command_account_hub_url_v1';
   static const String _secureTokenKey = 'agent_command_api_token';
+  static const String _secureAccountTokenKey = 'agent_command_account_session_token_v1';
   static const String _secureHostTokenPrefix = 'agent_command_host_token_';
   final DesktopTokenStorage _secureStorage;
 
@@ -56,11 +58,20 @@ class AgentState extends ChangeNotifier {
   String? _activeErrorMessage;
 
   AgentUserAccount? _currentUser;
+  String _accountHubUrl = '';
+  String _accountSessionToken = '';
   bool _allowSelfRegister = true;
   List<AgentUserAccount> _adminUsers = const [];
   bool _isSyncingAccount = false;
   String? _lastAccountSyncAt;
   Timer? _syncPushTimer;
+  DateTime? _lastResumeSyncAt;
+
+  WebSocket? _hubWs;
+  StreamSubscription<dynamic>? _hubWsSub;
+  Timer? _hubPingTimer;
+  Timer? _hubReconnectTimer;
+  String? _hubConnectedUrl;
 
   List<AgentEngineStatus> _engines = [];
   List<AgentWorkspaceInfo> _workspaces = [];
@@ -417,6 +428,7 @@ class AgentState extends ChangeNotifier {
       _activeErrorMessage = null;
     }
     notifyListeners();
+    _schedulePushSyncProfile();
   }
 
   void selectHermesProfile(String profile) {
@@ -542,6 +554,10 @@ class AgentState extends ChangeNotifier {
         _activeHostId = _hosts.first.id;
       }
 
+      _accountHubUrl = (prefs.getString(_prefAccountHubUrlKey) ?? '').trim();
+      _accountSessionToken =
+          (await _secureStorage.read(key: _secureAccountTokenKey))?.trim() ?? '';
+
       await _loadActiveHostCredentials();
 
       // Auto-discover local Gateway config (~/.agent-command/gateway.env) on first launch
@@ -592,7 +608,15 @@ class AgentState extends ChangeNotifier {
     if (host == null) return;
     _baseUrl = host.url;
     final tok = await _secureStorage.read(key: '$_secureHostTokenPrefix${host.id}');
-    _token = tok?.trim() ?? '';
+    final trimmed = tok?.trim() ?? '';
+    final hostHubRoot = AgentGatewayClient.hubRootFromUrl(host.url);
+    if (_accountSessionToken.startsWith('usr_') &&
+        _accountHubUrl.isNotEmpty &&
+        hostHubRoot == _accountHubUrl) {
+      _token = _accountSessionToken;
+      return;
+    }
+    _token = trimmed;
   }
 
   Future<void> _persistHosts() async {
@@ -786,19 +810,49 @@ class AgentState extends ChangeNotifier {
     } else {
       unawaited(remoteFuture);
     }
+    _schedulePushSyncProfile();
   }
 
   void _applyRelayMachines(List<AgentRelayMachine> incoming) {
     _relayMachines = incoming;
     var hostsChanged = false;
+    final hubRoot = _accountHubUrl.isNotEmpty
+        ? _accountHubUrl
+        : AgentGatewayClient.hubRootFromUrl(_baseUrl);
+
     for (final m in incoming) {
-      if (!m.isCustomName || m.name.trim().isEmpty) continue;
       final saved = _savedHostForRelayMachine(m.machineId);
-      if (saved != null && !saved.isCustomName && saved.name != m.name) {
-        _hosts = _hosts.map((h) {
-          if (h.id != saved.id) return h;
-          return h.copyWith(name: m.name, isCustomName: true);
-        }).toList();
+      if (saved != null) {
+        final desiredName = m.name.trim();
+        if (desiredName.isNotEmpty &&
+            ((m.isCustomName && saved.name != desiredName) ||
+                (!saved.isCustomName && saved.name != desiredName))) {
+          _hosts = _hosts.map((h) {
+            if (h.id != saved.id) return h;
+            return h.copyWith(name: desiredName, isCustomName: m.isCustomName);
+          }).toList();
+          hostsChanged = true;
+        }
+      } else if (_accountSessionToken.startsWith('usr_') && hubRoot.isNotEmpty) {
+        final path = m.relayPath.startsWith('/') ? m.relayPath : '/${m.relayPath}';
+        final newId = 'relay_${m.machineId}';
+        _hosts = [
+          ..._hosts,
+          AgentHostProfile(
+            id: newId,
+            name: displayNameForRelayMachine(m),
+            url: '$hubRoot$path',
+            osLabel: m.os,
+            hostname: m.hostname,
+            isCustomName: m.isCustomName,
+          ),
+        ];
+        unawaited(
+          _secureStorage.write(
+            key: '$_secureHostTokenPrefix$newId',
+            value: _accountSessionToken,
+          ),
+        );
         hostsChanged = true;
       }
     }
@@ -838,6 +892,7 @@ class AgentState extends ChangeNotifier {
     DesktopNotificationService.instance.updateGatewayCredentials(baseUrl: _baseUrl, token: _token);
     await _persistHosts();
     notifyListeners();
+    _schedulePushSyncProfile();
 
     await refreshAll();
   }
@@ -972,7 +1027,8 @@ class AgentState extends ChangeNotifier {
     await _saveCurrentTimelineToDisk();
     await _disconnectStream();
     final newId = 'relay_${machine.machineId}';
-    final currentHubToken = _token;
+    final currentHubToken =
+        _accountSessionToken.startsWith('usr_') ? _accountSessionToken : _token;
 
     _hosts = [
       ..._hosts,
@@ -1019,6 +1075,7 @@ class AgentState extends ChangeNotifier {
     } catch (_) {}
 
     notifyListeners();
+    _schedulePushSyncProfile();
     await refreshAll();
   }
 
@@ -1165,6 +1222,7 @@ class AgentState extends ChangeNotifier {
       _isConnected = true;
       _lastConnectionError = null;
       unawaited(_ensureGlobalSyncConnected());
+      unawaited(_ensureHubSyncConnected());
       unawaited(syncAccountFromHub(applyRemotePrefs: false));
 
       final agyQuota = _quotasByEngine[AgentEngineId.antigravity];
@@ -1611,13 +1669,27 @@ class AgentState extends ChangeNotifier {
 
     try {
       final requestedAfterSeq = _lastSeq;
-      final (history, events, latestSeq) = await _client.fetchMessages(
+      var (history, events, latestSeq) = await _client.fetchMessages(
         engine: session.engine,
         sessionId: session.sessionId,
         profile: session.profile,
         afterSeq: requestedAfterSeq,
       );
-      if (history.isNotEmpty && requestedAfterSeq == 0) {
+      if (requestedAfterSeq > 0 && (latestSeq < requestedAfterSeq || (events.isEmpty && history.isEmpty && latestSeq > 0))) {
+        _lastSeq = 0;
+        _lastSeqBySession[session.sessionId] = 0;
+        final full = await _client.fetchMessages(
+          engine: session.engine,
+          sessionId: session.sessionId,
+          profile: session.profile,
+          afterSeq: 0,
+          includeHistory: true,
+        );
+        history = full.$1;
+        events = full.$2;
+        latestSeq = full.$3;
+      }
+      if (history.isNotEmpty && (_lastSeq == 0 || requestedAfterSeq == 0)) {
         final historyTextCount = history
             .where((m) =>
                 (m['role'] == 'user' || m['role'] == 'assistant') &&
@@ -1684,6 +1756,7 @@ class AgentState extends ChangeNotifier {
     // Open WebSocket starting strictly from up-to-date `_lastSeq` so we never
     // double-replay hundreds of historical events over both HTTP and WS.
     unawaited(_connectStream(session.sessionId));
+    _schedulePushSyncProfile();
     if (_isRunning && _ws == null) {
       _startRunPolling(session);
     }
@@ -2130,6 +2203,9 @@ class AgentState extends ChangeNotifier {
               attachments: parsedAtt,
             ),
           );
+          if (!isReplay) {
+            _isRunning = true;
+          }
         }
       case 'thought.delta':
         final delta = (event.data['delta'] ?? '').toString();
@@ -2365,6 +2441,15 @@ class AgentState extends ChangeNotifier {
             final data = decoded['data'];
             if (type == 'sessions.updated') {
               _scheduleLightweightSessionsRefresh();
+              if (data is Map<String, dynamic>) {
+                final updatedSid = (data['session_id'] ?? '').toString();
+                if (updatedSid.isNotEmpty &&
+                    _activeSession?.sessionId == updatedSid) {
+                  unawaited(_refreshActiveSessionDelta());
+                }
+              }
+            } else if (type == 'sync.updated' && data is Map<String, dynamic>) {
+              _handleRemoteSyncBroadcast(data);
             } else if (type == 'approval.request' && data is Map<String, dynamic>) {
               final apr = AgentPendingApproval.fromJson(data);
               if (apr.requestId.isNotEmpty) {
@@ -2560,6 +2645,8 @@ class AgentState extends ChangeNotifier {
     await _disconnectStream();
 
     _currentUser = session.user;
+    _accountHubUrl = hubUrl;
+    _accountSessionToken = session.token;
     _relayMachines = session.machines;
     _lastAccountSyncAt = session.syncProfile.updatedAt ?? DateTime.now().toIso8601String();
 
@@ -2635,6 +2722,12 @@ class AgentState extends ChangeNotifier {
 
     _client.updateCredentials(baseUrl: _baseUrl, token: _token);
     try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_prefAccountHubUrlKey, _accountHubUrl);
+      await _secureStorage.write(
+        key: _secureAccountTokenKey,
+        value: _accountSessionToken,
+      );
       await _persistHosts();
       await _persistRelayAliases();
       for (final h in _hosts) {
@@ -2647,6 +2740,13 @@ class AgentState extends ChangeNotifier {
 
     notifyListeners();
     await refreshAll();
+    final syncedSid = session.syncProfile.activeSessionId?.trim() ?? '';
+    if (syncedSid.isNotEmpty && _activeSession?.sessionId != syncedSid) {
+      final match = _sessions.where((s) => s.sessionId == syncedSid).firstOrNull;
+      if (match != null) {
+        unawaited(openSession(match));
+      }
+    }
   }
 
   void _applyRemoteSyncPreferences(AgentSyncProfile sync) {
@@ -2729,7 +2829,8 @@ class AgentState extends ChangeNotifier {
       'selected_engine': _selectedEngine.value,
       'tts_voice_id': _selectedTtsVoiceId,
       'approval_mode': _approvalMode,
-      if (activeRelayId != null) 'active_machine_id': activeRelayId,
+      'active_machine_id': activeRelayId ?? 'host_hub',
+      if (_activeSession != null) 'active_session_id': _activeSession!.sessionId,
       if (_relayAliases.isNotEmpty) 'host_aliases': _relayAliases,
       if (extra != null) ...extra,
     };
@@ -2746,10 +2847,18 @@ class AgentState extends ChangeNotifier {
     }
     await _disconnectStream();
     await _disconnectGlobalSync();
+    await _disconnectHubSync();
     final hubRoot = AgentGatewayClient.hubRootFromUrl(_baseUrl);
     for (final h in _hosts) {
       await _secureStorage.delete(key: '$_secureHostTokenPrefix${h.id}');
     }
+    await _secureStorage.delete(key: _secureAccountTokenKey);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_prefAccountHubUrlKey);
+    } catch (_) {}
+    _accountHubUrl = '';
+    _accountSessionToken = '';
     _currentUser = null;
     _adminUsers = const [];
     _token = '';
@@ -2845,6 +2954,158 @@ class AgentState extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
+  void _handleRemoteSyncBroadcast(Map<String, dynamic> data) {
+    if (_disposed) return;
+    final rawProfile = data['sync_profile'];
+    if (rawProfile is Map<String, dynamic>) {
+      final profile = AgentSyncProfile.fromJson(rawProfile);
+      _applyRemoteSyncPreferences(profile);
+      _lastAccountSyncAt = profile.updatedAt ?? DateTime.now().toIso8601String();
+      unawaited(_persistRelayAliases());
+    }
+    final rawMachines = data['machines'];
+    if (rawMachines is List) {
+      final parsed = rawMachines
+          .whereType<Map<String, dynamic>>()
+          .map(AgentRelayMachine.fromJson)
+          .where((m) => m.machineId.isNotEmpty)
+          .toList();
+      _applyRelayMachines(parsed);
+    }
+    notifyListeners();
+  }
+
+  Future<void> _ensureHubSyncConnected() async {
+    if (_disposed || !_isConnected || _token.isEmpty) return;
+    final hubRoot = _accountHubUrl.isNotEmpty
+        ? _accountHubUrl
+        : AgentGatewayClient.hubRootFromUrl(_baseUrl);
+    if (hubRoot.isEmpty) return;
+    if (AgentGatewayClient.relayMachineIdFromUrl(_baseUrl) == null &&
+        hubRoot == AgentPairingPayload.normalizeBaseUrl(_baseUrl)) {
+      await _disconnectHubSync();
+      return;
+    }
+    if (_hubWs != null && _hubConnectedUrl == hubRoot) return;
+    await _disconnectHubSync();
+    try {
+      final ws = await _client.connectHubEventsWebSocket(overrideHubUrl: hubRoot);
+      if (_disposed) {
+        await ws.close();
+        return;
+      }
+      _hubWs = ws;
+      _hubConnectedUrl = hubRoot;
+      _hubWsSub = ws.listen(
+        (raw) {
+          if (raw is! String || _disposed) return;
+          try {
+            final decoded = jsonDecode(raw);
+            if (decoded is! Map<String, dynamic>) return;
+            final type = decoded['type']?.toString() ?? '';
+            final data = decoded['data'];
+            if (type == 'machines.updated' && data is Map<String, dynamic>) {
+              final rawList = (data['machines'] as List?) ?? const [];
+              final parsed = rawList
+                  .whereType<Map<String, dynamic>>()
+                  .map(AgentRelayMachine.fromJson)
+                  .where((m) => m.machineId.isNotEmpty)
+                  .toList();
+              _applyRelayMachines(parsed);
+              notifyListeners();
+            } else if (type == 'sync.updated' && data is Map<String, dynamic>) {
+              _handleRemoteSyncBroadcast(data);
+            }
+          } catch (_) {}
+        },
+        onError: (_) => _scheduleHubReconnect(hubRoot),
+        onDone: () => _scheduleHubReconnect(hubRoot),
+      );
+      _hubPingTimer = Timer.periodic(const Duration(seconds: 25), (_) {
+        try {
+          _hubWs?.add('{"type":"ping"}');
+        } catch (_) {}
+      });
+    } catch (_) {}
+  }
+
+  void _scheduleHubReconnect(String hubRoot) {
+    if (_disposed) return;
+    _hubWs = null;
+    _hubConnectedUrl = null;
+    _hubReconnectTimer?.cancel();
+    _hubReconnectTimer = Timer(const Duration(seconds: 8), () {
+      if (!_disposed && _isConnected) {
+        unawaited(_ensureHubSyncConnected());
+      }
+    });
+  }
+
+  Future<void> _disconnectHubSync() async {
+    _hubReconnectTimer?.cancel();
+    _hubReconnectTimer = null;
+    _hubPingTimer?.cancel();
+    _hubPingTimer = null;
+    await _hubWsSub?.cancel();
+    _hubWsSub = null;
+    try {
+      await _hubWs?.close();
+    } catch (_) {}
+    _hubWs = null;
+    _hubConnectedUrl = null;
+  }
+
+  Future<void> _refreshActiveSessionDelta() async {
+    final session = _activeSession;
+    if (_disposed || session == null || !_isConnected || _token.isEmpty) return;
+    try {
+      final (history, events, latestSeq) = await _client.fetchMessages(
+        engine: session.engine,
+        sessionId: session.sessionId,
+        profile: session.profile,
+        afterSeq: _lastSeq,
+        includeHistory: _timeline.isEmpty,
+      );
+      if (_disposed || _activeSession?.sessionId != session.sessionId) return;
+      if (latestSeq < _lastSeq) {
+        await openSession(session);
+        return;
+      }
+      if (events.isNotEmpty) {
+        for (final ev in events) {
+          _applyEvent(ev, isReplay: true);
+        }
+        await _saveCurrentTimelineToDisk();
+        notifyListeners();
+      } else if (history.isNotEmpty && _timeline.isEmpty) {
+        await openSession(session);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> syncOnResume() async {
+    if (_disposed || !_isConnected || _token.isEmpty) return;
+    final now = DateTime.now();
+    if (_lastResumeSyncAt != null &&
+        now.difference(_lastResumeSyncAt!) < const Duration(seconds: 3)) {
+      return;
+    }
+    _lastResumeSyncAt = now;
+    unawaited(_ensureGlobalSyncConnected());
+    unawaited(_ensureHubSyncConnected());
+    await syncAccountFromHub(applyRemotePrefs: true);
+    try {
+      final remote = await _client.fetchSessions(limit: 40);
+      if (!_disposed) {
+        _mergeRemoteSessions(remote);
+        notifyListeners();
+      }
+    } catch (_) {}
+    if (_activeSession != null) {
+      await _refreshActiveSessionDelta();
+    }
+  }
+
   @override
   void dispose() {
     _disposed = true;
@@ -2856,6 +3117,7 @@ class AgentState extends ChangeNotifier {
     unawaited(_saveCurrentTimelineToDisk());
     unawaited(_disconnectStream());
     unawaited(_disconnectGlobalSync());
+    unawaited(_disconnectHubSync());
     streamTick.dispose();
     _client.dispose();
     super.dispose();

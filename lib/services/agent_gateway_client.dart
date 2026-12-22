@@ -632,6 +632,19 @@ class AgentGatewayClient {
     ).timeout(const Duration(seconds: 10));
   }
 
+  /// Connects directly to the root Hub's `/ws/events` even when the user is
+  /// currently controlling a `/relay/m/<id>` machine, keeping machines & account sync live.
+  Future<WebSocket> connectHubEventsWebSocket({String? overrideHubUrl}) async {
+    final hubUri = _buildHubUri('/ws/events', overrideHubUrl: overrideHubUrl)
+        .replace(queryParameters: {'token': _token});
+    final wsScheme = hubUri.scheme == 'https' ? 'wss' : 'ws';
+    final wsUri = hubUri.replace(scheme: wsScheme);
+    return WebSocket.connect(
+      wsUri.toString(),
+      headers: _headers(),
+    ).timeout(const Duration(seconds: 10));
+  }
+
   Future<WebSocket> connectWebSocket({
     required String sessionId,
     required int afterSeq,
