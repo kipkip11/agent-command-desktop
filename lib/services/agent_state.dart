@@ -12,6 +12,7 @@ import '../core/local_gateway_discovery.dart';
 import '../models/agent_models.dart';
 import 'agent_gateway_client.dart';
 import 'agent_local_store.dart';
+import 'desktop_voice_transport.dart';
 
 class AgentState extends ChangeNotifier {
   AgentState({
@@ -597,6 +598,7 @@ class AgentState extends ChangeNotifier {
 
     _client.updateCredentials(baseUrl: _baseUrl, token: _token);
     DesktopNotificationService.instance.updateGatewayCredentials(baseUrl: _baseUrl, token: _token);
+    _syncDesktopVoiceCredentials();
     _initialized = true;
     notifyListeners();
 
@@ -890,6 +892,7 @@ class AgentState extends ChangeNotifier {
     _sessions = await _localStore.loadSessions(_activeHostId);
     _client.updateCredentials(baseUrl: _baseUrl, token: _token);
     DesktopNotificationService.instance.updateGatewayCredentials(baseUrl: _baseUrl, token: _token);
+    _syncDesktopVoiceCredentials();
     await _persistHosts();
     notifyListeners();
     _schedulePushSyncProfile();
@@ -963,6 +966,7 @@ class AgentState extends ChangeNotifier {
     _token = trimmedToken;
     _client.updateCredentials(baseUrl: _baseUrl, token: _token);
     DesktopNotificationService.instance.updateGatewayCredentials(baseUrl: _baseUrl, token: _token);
+    _syncDesktopVoiceCredentials();
     notifyListeners();
 
     try {
@@ -1063,6 +1067,7 @@ class AgentState extends ChangeNotifier {
     _activeErrorMessage = null;
     _sessions = await _localStore.loadSessions(_activeHostId);
     _client.updateCredentials(baseUrl: _baseUrl, token: _token);
+    _syncDesktopVoiceCredentials();
 
     try {
       await _persistHosts();
@@ -2630,6 +2635,15 @@ class AgentState extends ChangeNotifier {
   // Multi-User Account Auth, Cross-Device Sync & Admin User Management
   // =========================================================================
 
+  void _syncDesktopVoiceCredentials() {
+    DesktopAgentVoiceTransport.updateGatewayCredentials(
+      baseUrl: _baseUrl,
+      token: _token,
+      hubUrl: _accountHubUrl,
+      hubToken: _accountSessionToken,
+    );
+  }
+
   String _currentPlatformLabel() {
     if (Platform.isIOS) return 'ios';
     if (Platform.isMacOS) return 'macos';
@@ -2766,6 +2780,7 @@ class AgentState extends ChangeNotifier {
     _activeErrorMessage = null;
 
     _client.updateCredentials(baseUrl: _baseUrl, token: _token);
+    _syncDesktopVoiceCredentials();
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_prefAccountHubUrlKey, _accountHubUrl);
@@ -2926,6 +2941,7 @@ class AgentState extends ChangeNotifier {
     _baseUrl = _hosts.first.url;
     _lastConnectionError = 'Đã đăng xuất. Hãy đăng nhập lại tài khoản để đồng bộ thiết bị.';
     _client.updateCredentials(baseUrl: _baseUrl, token: '');
+    _syncDesktopVoiceCredentials();
     await _persistHosts();
     notifyListeners();
   }

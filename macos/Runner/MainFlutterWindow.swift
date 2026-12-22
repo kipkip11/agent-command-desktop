@@ -23,6 +23,9 @@ class MainFlutterWindow: NSWindow {
     }
 
     RegisterGeneratedPlugins(registry: flutterViewController)
+    AgentVoicePlugin.register(
+      with: flutterViewController.registrar(forPlugin: "AgentVoicePlugin")
+    )
 
     super.awakeFromNib()
   }

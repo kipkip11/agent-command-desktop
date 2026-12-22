@@ -263,7 +263,10 @@ class _VoiceConversationSheetState extends State<VoiceConversationSheet> {
     switch (_ctrl.phase) {
       case VoiceConversationPhase.listening:
         HapticFeedback.mediumImpact();
-        if (_ctrl.liveUserTranscript.trim().isNotEmpty) {
+        if (_ctrl.isTranscribing) {
+          return;
+        }
+        if (_ctrl.liveUserTranscript.trim().isNotEmpty || _ctrl.isCaptureMode) {
           unawaited(_ctrl.commitListeningNow());
         } else {
           unawaited(_ctrl.pause());
@@ -303,8 +306,9 @@ class _VoiceConversationSheetState extends State<VoiceConversationSheet> {
     };
 
     final String phaseTitle = switch (phase) {
-      VoiceConversationPhase.listening =>
-        approval != null ? 'Đang nghe xác nhận…' : 'Đang nghe bạn nói…',
+      VoiceConversationPhase.listening => _ctrl.isTranscribing
+          ? 'Đang nhận diện giọng nói…'
+          : (approval != null ? 'Đang nghe xác nhận…' : 'Đang nghe bạn nói…'),
       VoiceConversationPhase.executing => 'AI Agent đang thực hiện…',
       VoiceConversationPhase.awaitingApproval => 'Cần bạn xác nhận',
       VoiceConversationPhase.speaking => 'AI Agent đang trả lời…',
@@ -312,9 +316,11 @@ class _VoiceConversationSheetState extends State<VoiceConversationSheet> {
     };
 
     final String phaseSubtitle = switch (phase) {
-      VoiceConversationPhase.listening => approval != null
-          ? 'Nói "Đồng ý" để thực hiện hoặc "Từ chối" để hủy'
-          : 'Nói yêu cầu — tự động gửi khi bạn ngừng nói',
+      VoiceConversationPhase.listening => _ctrl.isTranscribing
+          ? 'Đang chuyển lời nói thành lệnh cho AI Agent…'
+          : (approval != null
+              ? 'Nói "Đồng ý" để thực hiện hoặc "Từ chối" để hủy'
+              : 'Nói yêu cầu trực tiếp — tự động gửi khi bạn ngừng nói hoặc bấm "Gửi ngay"'),
       VoiceConversationPhase.executing => _ctrl.liveExecutionStatus,
       VoiceConversationPhase.awaitingApproval =>
         approval?.title ?? 'Xác nhận thao tác để Agent tiếp tục',
@@ -325,11 +331,15 @@ class _VoiceConversationSheetState extends State<VoiceConversationSheet> {
         _ctrl.statusHint ?? 'Chạm nút micro bên dưới để bắt đầu trao đổi',
     };
 
+    final bool canSendCapturedNow =
+        _ctrl.liveUserTranscript.trim().isNotEmpty || _ctrl.isCaptureMode;
+
     final IconData primaryIcon = switch (phase) {
-      VoiceConversationPhase.listening =>
-        _ctrl.liveUserTranscript.trim().isNotEmpty
-            ? CupertinoIcons.arrow_up
-            : CupertinoIcons.pause_fill,
+      VoiceConversationPhase.listening => _ctrl.isTranscribing
+          ? CupertinoIcons.hourglass
+          : (canSendCapturedNow
+              ? CupertinoIcons.arrow_up
+              : CupertinoIcons.pause_fill),
       VoiceConversationPhase.executing => CupertinoIcons.stop_fill,
       VoiceConversationPhase.speaking => CupertinoIcons.mic_fill,
       VoiceConversationPhase.idle ||
@@ -338,8 +348,9 @@ class _VoiceConversationSheetState extends State<VoiceConversationSheet> {
     };
 
     final String primaryLabel = switch (phase) {
-      VoiceConversationPhase.listening =>
-        _ctrl.liveUserTranscript.trim().isNotEmpty ? 'Gửi ngay' : 'Tạm dừng',
+      VoiceConversationPhase.listening => _ctrl.isTranscribing
+          ? 'Đang nhận diện…'
+          : (canSendCapturedNow ? 'Gửi ngay' : 'Tạm dừng'),
       VoiceConversationPhase.executing => 'Dừng',
       VoiceConversationPhase.speaking => 'Ngắt & Nói',
       VoiceConversationPhase.idle ||
@@ -349,7 +360,7 @@ class _VoiceConversationSheetState extends State<VoiceConversationSheet> {
 
     final Color primaryBg = switch (phase) {
       VoiceConversationPhase.executing => T3Colors.red,
-      VoiceConversationPhase.listening => _ctrl.liveUserTranscript.trim().isNotEmpty
+      VoiceConversationPhase.listening => canSendCapturedNow
           ? T3Colors.accent(context)
           : T3Colors.redOf(context),
       VoiceConversationPhase.speaking => T3Colors.accent(context),
@@ -360,7 +371,7 @@ class _VoiceConversationSheetState extends State<VoiceConversationSheet> {
 
     final Color primaryFg = switch (phase) {
       VoiceConversationPhase.executing => Colors.white,
-      VoiceConversationPhase.listening => _ctrl.liveUserTranscript.trim().isNotEmpty
+      VoiceConversationPhase.listening => canSendCapturedNow
           ? T3Colors.onAccent(context)
           : Colors.white,
       VoiceConversationPhase.speaking => T3Colors.onAccent(context),

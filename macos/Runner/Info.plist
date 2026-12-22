@@ -26,6 +26,10 @@
 	<string>$(PRODUCT_COPYRIGHT)</string>
 	<key>NSMainNibFile</key>
 	<string>MainMenu</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Agent Command cần quyền Micro để nghe lệnh và hội thoại trực tiếp bằng giọng nói cùng AI Agent.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Agent Command cần quyền Nhận diện giọng nói để chuyển lời nói thành lệnh cho AI Agent.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 </dict>

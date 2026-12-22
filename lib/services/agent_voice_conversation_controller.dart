@@ -101,6 +101,8 @@ class AgentVoiceConversationController extends ChangeNotifier {
   AgentPendingApproval? get activeApproval => _activeApproval;
   List<VoiceDialogueTurn> get turns => List.unmodifiable(_turns);
   double get soundLevel => _voice.soundLevel;
+  bool get isTranscribing => _voice.isTranscribing;
+  bool get isCaptureMode => _voice.isCaptureMode;
   String get shortLocaleLabel => _voice.shortLocaleLabel;
   String? get voiceErrorMessage => _voice.errorMessage;
   bool get isPermissionError => _voice.isPermissionError;
@@ -164,12 +166,22 @@ class AgentVoiceConversationController extends ChangeNotifier {
     if (_disposed) return;
     if (_phase != VoiceConversationPhase.listening) return;
 
-    final seq = ++_flowSeq;
-    _cancelSilenceTimer();
     final spoken = (_liveUserTranscript.isNotEmpty
             ? _liveUserTranscript
             : _voice.transcript)
         .trim();
+
+    // In Windows capture mode (native mic -> Gateway Whisper STT), stop capture and
+    // let the transcription finish when no transcript text has arrived yet.
+    if (spoken.isEmpty && _voice.isCaptureMode && _voice.isListening) {
+      if (!_voice.isTranscribing) {
+        await _voice.finishCapture();
+      }
+      return;
+    }
+
+    final seq = ++_flowSeq;
+    _cancelSilenceTimer();
 
     // Leave listening phase and clear draft BEFORE stopping mic so synchronous
     // notifications from `_voice.stop()` cannot re-enter `commitListeningNow()`.
@@ -555,13 +567,19 @@ class AgentVoiceConversationController extends ChangeNotifier {
       final current = _voice.transcript.trim();
       if (current.isNotEmpty && current != _liveUserTranscript) {
         _liveUserTranscript = current;
-        _armSilenceTimer();
-      } else if (!_voice.isListening && !_voice.isStarting) {
-        // Mic ended externally (e.g., 58s iOS limit or final recognition).
+        if (_voice.isListening && !_voice.isTranscribing) {
+          _armSilenceTimer();
+        }
+      }
+      if (!_voice.isListening && !_voice.isStarting && !_voice.isTranscribing) {
+        // Mic ended externally (e.g., VAD auto-stop + Whisper STT result or 58s limit).
         if (_liveUserTranscript.trim().isNotEmpty) {
           unawaited(commitListeningNow());
         } else {
           _cancelSilenceTimer();
+          if (_voice.errorMessage == null) {
+            _statusHint = 'Chưa nghe rõ giọng nói — chạm micro để nói lại.';
+          }
           _setPhase(
             _activeApproval != null
                 ? VoiceConversationPhase.awaitingApproval

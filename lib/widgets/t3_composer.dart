@@ -98,7 +98,10 @@ class _T3ComposerState extends State<T3Composer> {
         );
       }
     }
-    if (_voiceSessionBound && !_voice.isListening && !_voice.isStarting) {
+    if (_voiceSessionBound &&
+        !_voice.isListening &&
+        !_voice.isStarting &&
+        !_voice.isTranscribing) {
       _voiceSessionBound = false;
     }
     if (mounted) {
@@ -121,6 +124,10 @@ class _T3ComposerState extends State<T3Composer> {
 
   void _stopVoice() {
     HapticFeedback.lightImpact();
+    if (_voice.isCaptureMode && _voice.isListening) {
+      unawaited(_voice.finishCapture());
+      return;
+    }
     _voiceSessionBound = false;
     unawaited(_voice.stop(discardLateEvents: false));
   }

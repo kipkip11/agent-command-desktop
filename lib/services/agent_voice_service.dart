@@ -248,6 +248,8 @@ class AgentVoiceService extends ChangeNotifier {
 
   bool _isListening = false;
   bool _isStarting = false;
+  bool _isTranscribing = false;
+  bool _isCaptureMode = false;
   bool _isSpeaking = false;
   bool _disposed = false;
   bool _ignoreEvents = false;
@@ -262,6 +264,8 @@ class AgentVoiceService extends ChangeNotifier {
 
   bool get isListening => _isListening;
   bool get isStarting => _isStarting;
+  bool get isTranscribing => _isTranscribing;
+  bool get isCaptureMode => _isCaptureMode;
   bool get isSpeaking => _isSpeaking;
   double get soundLevel => _soundLevel;
   String get localeId => _localeId;
@@ -295,6 +299,8 @@ class AgentVoiceService extends ChangeNotifier {
     }
 
     _isStarting = true;
+    _isTranscribing = false;
+    _isCaptureMode = false;
     _ignoreEvents = false;
     _errorMessage = null;
     _isPermissionError = false;
@@ -316,6 +322,7 @@ class AgentVoiceService extends ChangeNotifier {
       if (resolvedLocale != null && resolvedLocale.isNotEmpty) {
         _localeId = resolvedLocale;
       }
+      _isCaptureMode = res['mode']?.toString() == 'capture';
       _isStarting = false;
       _isListening = true;
       _startElapsedTimer();
@@ -337,10 +344,11 @@ class AgentVoiceService extends ChangeNotifier {
       if (_disposed) return false;
       _isStarting = false;
       _isListening = false;
+      _isTranscribing = false;
       _stopElapsedTimer();
       _isPermissionError = false;
       _errorMessage =
-          'Nhận diện giọng nói chỉ khả dụng trên thiết bị iOS hỗ trợ SFSpeechRecognizer.';
+          'Không tìm thấy trình điều khiển nhận diện giọng nói trên thiết bị này.';
       _notify();
       return false;
     } catch (e) {
@@ -355,6 +363,21 @@ class AgentVoiceService extends ChangeNotifier {
     }
   }
 
+  /// Stops microphone capture and keeps the event channel open so batch STT
+  /// (e.g. Windows native mic -> Hub Whisper `/v1/stt`) can deliver the final transcript.
+  Future<void> finishCapture() async {
+    if (_disposed || !_isListening) return;
+    _isStarting = false;
+    _isTranscribing = true;
+    _soundLevel = 0.0;
+    _stopElapsedTimer();
+    _notify();
+
+    try {
+      await _transport.stopListening();
+    } catch (_) {}
+  }
+
   Future<void> stop({bool discardLateEvents = false}) async {
     if (_disposed) return;
     if (discardLateEvents) {
@@ -362,6 +385,7 @@ class AgentVoiceService extends ChangeNotifier {
     }
     _isStarting = false;
     _isListening = false;
+    _isTranscribing = false;
     _soundLevel = 0.0;
     _stopElapsedTimer();
     _notify();
@@ -376,6 +400,7 @@ class AgentVoiceService extends ChangeNotifier {
     _ignoreEvents = true;
     _isStarting = false;
     _isListening = false;
+    _isTranscribing = false;
     _soundLevel = 0.0;
     _transcript = '';
     _elapsedSeconds = 0;
@@ -632,15 +657,16 @@ class AgentVoiceService extends ChangeNotifier {
           _transcript = text;
           _notify();
         }
-        if (isFinal && _isListening) {
+        if (isFinal && (_isListening || _isTranscribing)) {
           _isListening = false;
+          _isTranscribing = false;
           _soundLevel = 0.0;
           _stopElapsedTimer();
           _notify();
         }
         break;
       case 'level':
-        if (!_isListening) return;
+        if (!_isListening || _isTranscribing) return;
         final rawLevel = raw['level'];
         final parsed = rawLevel is num ? rawLevel.toDouble() : 0.0;
         final clamped = parsed.clamp(0.0, 1.0);
@@ -656,16 +682,24 @@ class AgentVoiceService extends ChangeNotifier {
           if (loc != null && loc.isNotEmpty) {
             _localeId = loc;
           }
+          _isTranscribing = false;
           if (!_isListening) {
             _isListening = true;
             _isStarting = false;
             _startElapsedTimer();
           }
           _notify();
+        } else if (status == 'transcribing') {
+          _isTranscribing = true;
+          _isStarting = false;
+          _soundLevel = 0.0;
+          _stopElapsedTimer();
+          _notify();
         } else if (status == 'stopped' || status == 'cancelled') {
-          if (_isListening || _soundLevel != 0.0) {
+          if (_isListening || _isTranscribing || _soundLevel != 0.0) {
             _isListening = false;
             _isStarting = false;
+            _isTranscribing = false;
             _soundLevel = 0.0;
             _stopElapsedTimer();
             _notify();
@@ -694,6 +728,7 @@ class AgentVoiceService extends ChangeNotifier {
         final message = raw['message']?.toString() ?? 'Lỗi nhận diện giọng nói.';
         _isListening = false;
         _isStarting = false;
+        _isTranscribing = false;
         _soundLevel = 0.0;
         _stopElapsedTimer();
         _isPermissionError = code == 'PERMISSION_DENIED_SPEECH' ||
