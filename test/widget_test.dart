@@ -65,8 +65,52 @@ HOST_DISPLAY_NAME="Mac mini Pro"
     });
   });
 
-  group('Desktop UI smoke tests', () {
-    testWidgets('AgentCommandDesktopApp renders cleanly at 1280x820 and 900x620',
+  group('Desktop UI smoke tests (Sequoia Studio v1.5)', () {
+    testWidgets(
+      '3-Pane Desktop Studio renders cleanly at 1360x860 and adapts at 900x620',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({});
+        final state = AgentState();
+        final prefs = DesktopPreferences();
+        addTearDown(state.dispose);
+        addTearDown(prefs.dispose);
+
+        tester.view.physicalSize = const Size(1360, 860);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        await tester.pumpWidget(
+          AgentCommandDesktopApp(initialState: state, initialPrefs: prefs),
+        );
+        await tester.pump();
+
+        // Navigation Rail destinations & Right Inspector are visible at 1360px
+        expect(find.text('Phiên'), findsOneWidget);
+        expect(find.text('Nhóm AI'), findsOneWidget);
+        expect(find.text('Fleet'), findsOneWidget);
+        expect(find.text('Máy chủ'), findsWidgets);
+        expect(find.text('Bảng ngữ cảnh'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        // Resize down to minimum desktop window dimensions and switch to dark mode
+        await prefs.setThemeMode(ThemeMode.dark);
+        tester.view.physicalSize = const Size(900, 620);
+        await tester.pump(const Duration(milliseconds: 200));
+
+        // Right Inspector auto-hides gracefully on narrow desktop widths
+        expect(find.text('Bảng ngữ cảnh'), findsNothing);
+        expect(tester.takeException(), isNull);
+
+        // Switch to Settings & Hosts view via Navigation Rail and confirm zero overflow
+        await tester.tap(find.text('Máy chủ').first);
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(find.text('Máy chủ & Cài đặt Desktop'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets('Command Palette opens and filters actions cleanly',
         (tester) async {
       SharedPreferences.setMockInitialValues({});
       final state = AgentState();
@@ -74,7 +118,7 @@ HOST_DISPLAY_NAME="Mac mini Pro"
       addTearDown(state.dispose);
       addTearDown(prefs.dispose);
 
-      tester.view.physicalSize = const Size(1280, 820);
+      tester.view.physicalSize = const Size(1360, 860);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
@@ -84,20 +128,12 @@ HOST_DISPLAY_NAME="Mac mini Pro"
       );
       await tester.pump();
 
-      expect(find.text('Máy chủ'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-
-      // Resize down to minimum desktop window dimensions and switch to dark mode
-      await prefs.setThemeMode(ThemeMode.dark);
-      tester.view.physicalSize = const Size(900, 620);
+      final shortcutLabel = Platform.isMacOS ? '⌘K' : 'Ctrl+K';
+      await tester.tap(find.text(shortcutLabel).first);
       await tester.pump(const Duration(milliseconds: 200));
 
-      expect(tester.takeException(), isNull);
-
-      // Switch to Settings & Hosts view and confirm zero overflow
-      await tester.tap(find.text('Máy chủ'));
-      await tester.pump(const Duration(milliseconds: 200));
-      expect(find.text('Máy chủ & Cài đặt Desktop'), findsOneWidget);
+      expect(find.text('LỆNH NHANH'), findsOneWidget);
+      expect(find.text('Tạo phiên làm việc mới'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });

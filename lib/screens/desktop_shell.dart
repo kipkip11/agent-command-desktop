@@ -12,12 +12,16 @@ import '../models/agent_models.dart';
 import '../services/agent_state.dart';
 import '../widgets/account_auth_sheet.dart';
 import '../widgets/antigravity_accounts_sheet.dart';
+import '../widgets/desktop_command_palette.dart';
+import '../widgets/desktop_inspector_pane.dart';
 import '../widgets/desktop_pairing_dialog.dart';
+import '../widgets/fleet_clusters_sheet.dart';
 import '../widgets/group_war_room_sheet.dart';
 import '../widgets/machine_picker_sheet.dart';
 import '../widgets/model_quota_sheet.dart';
 import '../widgets/new_session_sheet.dart';
 import '../widgets/t3_theme.dart';
+import '../widgets/voice_conversation_sheet.dart';
 import 'hosts_settings_view.dart';
 import 'thread_screen.dart';
 
@@ -25,12 +29,16 @@ class _NewThreadIntent extends Intent {
   const _NewThreadIntent();
 }
 
-class _FocusSearchIntent extends Intent {
-  const _FocusSearchIntent();
+class _OpenCommandPaletteIntent extends Intent {
+  const _OpenCommandPaletteIntent();
 }
 
 class _ToggleSidebarIntent extends Intent {
   const _ToggleSidebarIntent();
+}
+
+class _ToggleInspectorIntent extends Intent {
+  const _ToggleInspectorIntent();
 }
 
 class _SyncAllIntent extends Intent {
@@ -41,9 +49,9 @@ class _OpenSettingsIntent extends Intent {
   const _OpenSettingsIntent();
 }
 
-/// Native Desktop split-view shell designed for macOS and Windows.
+/// Sequoia Glass × Command Studio 3-Pane Desktop Shell for macOS and Windows.
 /// Implements Apple HIG desktop patterns (`designing-for-macos.md`, `split-views.md`,
-/// `sidebars.md`, `the-menu-bar.md`, `keyboards.md`).
+/// `sidebars.md`, `toolbars.md`, `liquid-glass.md`).
 class AgentDesktopShell extends StatefulWidget {
   const AgentDesktopShell({
     super.key,
@@ -131,14 +139,17 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
     );
   }
 
-  void _focusSearch() {
-    if (!widget.prefs.sidebarVisible) {
-      unawaited(widget.prefs.setSidebarVisible(true));
-    }
-    setState(() => _showingSettings = false);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _searchFocus.requestFocus();
-    });
+  void _openCommandPalette() {
+    unawaited(
+      showDesktopCommandPalette(
+        context,
+        state: widget.state,
+        prefs: widget.prefs,
+        onNewThread: () => unawaited(_openNewThread()),
+        onOpenSettings: () => setState(() => _showingSettings = true),
+        onSelectSessionView: () => setState(() => _showingSettings = false),
+      ),
+    );
   }
 
   List<(String, List<AgentSessionSummary>)> _bucketByTime(
@@ -247,7 +258,7 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
           label: 'View',
           menus: [
             PlatformMenuItem(
-              label: prefs.sidebarVisible ? 'Ẩn thanh bên' : 'Hiện thanh bên',
+              label: prefs.sidebarVisible ? 'Ẩn thanh phiên' : 'Hiện thanh phiên',
               shortcut: const SingleActivator(
                 LogicalKeyboardKey.keyB,
                 meta: true,
@@ -255,12 +266,22 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
               onSelected: () => prefs.toggleSidebar(),
             ),
             PlatformMenuItem(
-              label: 'Tìm kiếm phiên…',
+              label: prefs.inspectorVisible
+                  ? 'Ẩn Bảng ngữ cảnh'
+                  : 'Hiện Bảng ngữ cảnh',
+              shortcut: const SingleActivator(
+                LogicalKeyboardKey.keyI,
+                meta: true,
+              ),
+              onSelected: () => prefs.toggleInspector(),
+            ),
+            PlatformMenuItem(
+              label: 'Bảng lệnh nhanh (Command Palette)…',
               shortcut: const SingleActivator(
                 LogicalKeyboardKey.keyK,
                 meta: true,
               ),
-              onSelected: _focusSearch,
+              onSelected: _openCommandPalette,
             ),
             PlatformMenu(
               label: 'Giao diện',
@@ -270,11 +291,11 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                   onSelected: () => prefs.setThemeMode(ThemeMode.system),
                 ),
                 PlatformMenuItem(
-                  label: 'Sáng (Warm Alabaster)',
+                  label: 'Sáng (Sequoia Light)',
                   onSelected: () => prefs.setThemeMode(ThemeMode.light),
                 ),
                 PlatformMenuItem(
-                  label: 'Tối (Deep Charcoal)',
+                  label: 'Tối (Studio Dark)',
                   onSelected: () => prefs.setThemeMode(ThemeMode.dark),
                 ),
               ],
@@ -284,6 +305,18 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
         PlatformMenu(
           label: 'Agent',
           menus: [
+            PlatformMenuItem(
+              label: 'Hội thoại giọng nói với AI…',
+              onSelected: () => showVoiceConversationSheet(context, state: st),
+            ),
+            PlatformMenuItem(
+              label: 'Phòng Nhóm AI đa máy…',
+              onSelected: () => showGroupWarRoomSheet(context, state: st),
+            ),
+            PlatformMenuItem(
+              label: 'Cụm máy & Quyền kết hợp (Fleet)…',
+              onSelected: () => showFleetClustersSheet(context, state: st),
+            ),
             PlatformMenuItem(
               label: 'Tài khoản & Đồng bộ User…',
               onSelected: () => showAccountAuthSheet(context, state: st),
@@ -343,12 +376,17 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
         LogicalKeyboardKey.keyK,
         meta: isMac,
         control: !isMac,
-      ): const _FocusSearchIntent(),
+      ): const _OpenCommandPaletteIntent(),
       SingleActivator(
         LogicalKeyboardKey.keyB,
         meta: isMac,
         control: !isMac,
       ): const _ToggleSidebarIntent(),
+      SingleActivator(
+        LogicalKeyboardKey.keyI,
+        meta: isMac,
+        control: !isMac,
+      ): const _ToggleInspectorIntent(),
       SingleActivator(
         LogicalKeyboardKey.keyR,
         meta: isMac,
@@ -380,14 +418,18 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
               _NewThreadIntent: CallbackAction<_NewThreadIntent>(
                 onInvoke: (_) => _openNewThread(),
               ),
-              _FocusSearchIntent: CallbackAction<_FocusSearchIntent>(
+              _OpenCommandPaletteIntent:
+                  CallbackAction<_OpenCommandPaletteIntent>(
                 onInvoke: (_) {
-                  _focusSearch();
+                  _openCommandPalette();
                   return null;
                 },
               ),
               _ToggleSidebarIntent: CallbackAction<_ToggleSidebarIntent>(
                 onInvoke: (_) => prefs.toggleSidebar(),
+              ),
+              _ToggleInspectorIntent: CallbackAction<_ToggleInspectorIntent>(
+                onInvoke: (_) => prefs.toggleInspector(),
               ),
               _SyncAllIntent: CallbackAction<_SyncAllIntent>(
                 onInvoke: (_) => st.syncAllEngines(),
@@ -403,98 +445,141 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
               autofocus: true,
               child: Scaffold(
                 backgroundColor: T3Colors.canvas(context),
-                body: Stack(
-                  children: [
-                    Row(
+                body: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final canShowInspector = !_showingSettings &&
+                        prefs.inspectorVisible &&
+                        constraints.maxWidth >= 1140;
+
+                    return Stack(
                       children: [
-                        if (prefs.sidebarVisible) ...[
-                          SizedBox(
-                            width: prefs.sidebarWidth,
-                            child: _buildSidebar(
+                        Row(
+                          children: [
+                            // 1. Primary Studio Navigation Rail
+                            _buildNavigationRail(
                               context,
                               st: st,
                               prefs: prefs,
                               accent: accent,
-                              flatItems: flatItems,
-                              timeBuckets: timeBuckets,
-                              projectGroups: projectGroups,
-                              activeEngine: activeEngine,
                               pendingApprovalsCount: pendingApprovalsCount,
                             ),
-                          ),
-                          // Draggable thin 1px split-view divider (`split-views.md`)
-                          MouseRegion(
-                            cursor: SystemMouseCursors.resizeColumn,
-                            child: GestureDetector(
-                              behavior: HitTestBehavior.translucent,
-                              onHorizontalDragUpdate: (details) {
-                                prefs.updateSidebarWidthLive(
-                                  prefs.sidebarWidth + details.delta.dx,
-                                );
-                              },
-                              onHorizontalDragEnd: (_) =>
-                                  prefs.persistSidebarWidth(),
-                              child: Container(
-                                width: 6,
-                                alignment: Alignment.center,
-                                child: VerticalDivider(
-                                  width: 1,
-                                  thickness: 0.75,
-                                  color: T3Colors.border(context),
+                            VerticalDivider(
+                              width: 1,
+                              thickness: 0.75,
+                              color: T3Colors.border(context),
+                            ),
+
+                            // 2. Clean Session Sidebar (resizable, hideable)
+                            if (prefs.sidebarVisible) ...[
+                              SizedBox(
+                                width: prefs.sidebarWidth,
+                                child: _buildSidebar(
+                                  context,
+                                  st: st,
+                                  prefs: prefs,
+                                  accent: accent,
+                                  flatItems: flatItems,
+                                  timeBuckets: timeBuckets,
+                                  projectGroups: projectGroups,
+                                  activeEngine: activeEngine,
                                 ),
                               ),
+                              // Draggable thin 1pt split-view divider (`split-views.md`)
+                              MouseRegion(
+                                cursor: SystemMouseCursors.resizeColumn,
+                                child: GestureDetector(
+                                  behavior: HitTestBehavior.translucent,
+                                  onHorizontalDragUpdate: (details) {
+                                    prefs.updateSidebarWidthLive(
+                                      prefs.sidebarWidth + details.delta.dx,
+                                    );
+                                  },
+                                  onHorizontalDragEnd: (_) =>
+                                      prefs.persistSidebarWidth(),
+                                  child: Container(
+                                    width: 5,
+                                    alignment: Alignment.center,
+                                    child: VerticalDivider(
+                                      width: 1,
+                                      thickness: 0.75,
+                                      color: T3Colors.border(context),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+
+                            // 3. Main Content Canvas
+                            Expanded(
+                              child: _showingSettings
+                                  ? HostsSettingsView(
+                                      state: st,
+                                      prefs: prefs,
+                                      onBackToThreads: () => setState(
+                                        () => _showingSettings = false,
+                                      ),
+                                    )
+                                  : ThreadScreen(
+                                      state: st,
+                                      embeddedInTab: true,
+                                      sendOnEnter: prefs.sendOnEnter,
+                                      inspectorOpen: canShowInspector,
+                                      onToggleInspector: () =>
+                                          unawaited(prefs.toggleInspector()),
+                                      onOpenCommandPalette:
+                                          _openCommandPalette,
+                                      leadingWidget: !prefs.sidebarVisible
+                                          ? IconButton(
+                                              tooltip:
+                                                  'Hiện thanh phiên (${isMac ? "⌘B" : "Ctrl+B"})',
+                                              icon: const Icon(
+                                                CupertinoIcons.sidebar_left,
+                                                size: 18,
+                                              ),
+                                              onPressed: () =>
+                                                  prefs.toggleSidebar(),
+                                            )
+                                          : null,
+                                      onOpenSettings: () => setState(
+                                        () => _showingSettings = true,
+                                      ),
+                                    ),
+                            ),
+
+                            // 4. Collapsible Right Context Inspector (wide displays)
+                            if (canShowInspector)
+                              DesktopInspectorPane(
+                                state: st,
+                                onClose: () =>
+                                    unawaited(prefs.setInspectorVisible(false)),
+                                onOpenSettings: () =>
+                                    setState(() => _showingSettings = true),
+                              ),
+                          ],
+                        ),
+                        if (_activeNotice != null)
+                          Positioned(
+                            top: isMac ? 38 : 14,
+                            right: 18,
+                            child: _InAppNoticeToast(
+                              notice: _activeNotice!,
+                              onOpen: () {
+                                final sid = _activeNotice?.sessionId;
+                                setState(() {
+                                  _activeNotice = null;
+                                  _showingSettings = false;
+                                });
+                                if (sid != null && sid.isNotEmpty) {
+                                  unawaited(st.openSessionById(sid));
+                                }
+                              },
+                              onDismiss: () =>
+                                  setState(() => _activeNotice = null),
                             ),
                           ),
-                        ],
-                        Expanded(
-                          child: _showingSettings
-                              ? HostsSettingsView(
-                                  state: st,
-                                  prefs: prefs,
-                                  onBackToThreads: () =>
-                                      setState(() => _showingSettings = false),
-                                )
-                              : ThreadScreen(
-                                  state: st,
-                                  embeddedInTab: true,
-                                  sendOnEnter: prefs.sendOnEnter,
-                                  leadingWidget: !prefs.sidebarVisible
-                                      ? IconButton(
-                                          tooltip:
-                                              'Hiện thanh bên (${isMac ? "⌘B" : "Ctrl+B"})',
-                                          icon: const Icon(
-                                            CupertinoIcons.sidebar_left,
-                                            size: 19,
-                                          ),
-                                          onPressed: () => prefs.toggleSidebar(),
-                                        )
-                                      : null,
-                                  onOpenSettings: () =>
-                                      setState(() => _showingSettings = true),
-                                ),
-                        ),
                       ],
-                    ),
-                    if (_activeNotice != null)
-                      Positioned(
-                        top: 14,
-                        right: 18,
-                        child: _InAppNoticeToast(
-                          notice: _activeNotice!,
-                          onOpen: () {
-                            final sid = _activeNotice?.sessionId;
-                            setState(() {
-                              _activeNotice = null;
-                              _showingSettings = false;
-                            });
-                            if (sid != null && sid.isNotEmpty) {
-                              unawaited(st.openSessionById(sid));
-                            }
-                          },
-                          onDismiss: () => setState(() => _activeNotice = null),
-                        ),
-                      ),
-                  ],
+                    );
+                  },
                 ),
               ),
             ),
@@ -503,6 +588,166 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
 
         return _wrapWithPlatformMenus(child: shell);
       },
+    );
+  }
+
+  Widget _buildNavigationRail(
+    BuildContext context, {
+    required AgentState st,
+    required DesktopPreferences prefs,
+    required Color accent,
+    required int pendingApprovalsCount,
+  }) {
+    final isMac = Platform.isMacOS;
+    final topInset = isMac ? 38.0 : 12.0;
+
+    return Container(
+      width: 68,
+      color: T3Colors.rail(context),
+      child: Column(
+        children: [
+          SizedBox(height: topInset),
+          _RailDestination(
+            icon: !_showingSettings
+                ? CupertinoIcons.chat_bubble_2_fill
+                : CupertinoIcons.chat_bubble_2,
+            label: 'Phiên',
+            tooltip: 'Phiên làm việc AI',
+            selected: !_showingSettings,
+            badgeCount: pendingApprovalsCount,
+            onTap: () {
+              setState(() => _showingSettings = false);
+              if (!prefs.sidebarVisible) {
+                unawaited(prefs.setSidebarVisible(true));
+              }
+            },
+          ),
+          const SizedBox(height: 4),
+          _RailDestination(
+            icon: CupertinoIcons.person_3_fill,
+            label: 'Nhóm AI',
+            tooltip: 'Phòng Nhóm AI đa máy (War Room)',
+            selected: false,
+            badgeCount: st.groupRooms.isNotEmpty ? 0 : 0,
+            onTap: () => showGroupWarRoomSheet(context, state: st),
+          ),
+          const SizedBox(height: 4),
+          _RailDestination(
+            icon: CupertinoIcons.circle_grid_hex_fill,
+            label: 'Fleet',
+            tooltip: 'Cụm máy & Quyền kết hợp đa máy',
+            selected: false,
+            onTap: () => showFleetClustersSheet(context, state: st),
+          ),
+          const SizedBox(height: 4),
+          _RailDestination(
+            icon: CupertinoIcons.waveform_circle_fill,
+            label: 'Giọng nói',
+            tooltip: 'Hội thoại giọng nói 2 chiều với AI',
+            selected: false,
+            onTap: () => showVoiceConversationSheet(context, state: st),
+          ),
+          const SizedBox(height: 4),
+          _RailDestination(
+            icon: _showingSettings
+                ? CupertinoIcons.desktopcomputer
+                : CupertinoIcons.desktopcomputer,
+            label: 'Máy chủ',
+            tooltip: 'Máy chủ & Cài đặt Desktop',
+            selected: _showingSettings,
+            onTap: () => setState(() => _showingSettings = true),
+          ),
+          const Spacer(),
+          // User Sync Avatar button
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Tooltip(
+              message: st.isUserLoggedIn
+                  ? '${st.currentUser!.displayName} (@${st.currentUser!.username})'
+                  : 'Đăng nhập / Tạo User đồng bộ',
+              child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => showAccountAuthSheet(context, state: st),
+                child: SizedBox(
+                  width: 44,
+                  height: 40,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      Container(
+                        width: 32,
+                        height: 32,
+                        decoration: BoxDecoration(
+                          color: st.isUserLoggedIn
+                              ? accent.withValues(alpha: 0.16)
+                              : T3Colors.elevated(context),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: st.isUserLoggedIn
+                                ? accent.withValues(alpha: 0.4)
+                                : T3Colors.border(context),
+                            width: 0.75,
+                          ),
+                        ),
+                        child: Icon(
+                          st.isUserLoggedIn
+                              ? CupertinoIcons.person_fill
+                              : CupertinoIcons.person_add,
+                          size: 15,
+                          color: st.isUserLoggedIn
+                              ? accent
+                              : T3Colors.inkSecondary(context),
+                        ),
+                      ),
+                      if (st.isUserLoggedIn)
+                        Positioned(
+                          right: 5,
+                          bottom: 4,
+                          child: Container(
+                            width: 8,
+                            height: 8,
+                            decoration: BoxDecoration(
+                              color: T3Colors.greenOf(context),
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: T3Colors.rail(context),
+                                width: 1.5,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          // Theme Quick Switch
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: IconButton(
+              tooltip: T3Colors.isDark(context)
+                  ? 'Chuyển sang giao diện Sáng'
+                  : 'Chuyển sang giao diện Tối',
+              visualDensity: VisualDensity.compact,
+              constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+              onPressed: () {
+                final next = T3Colors.isDark(context)
+                    ? ThemeMode.light
+                    : ThemeMode.dark;
+                unawaited(prefs.setThemeMode(next));
+              },
+              icon: Icon(
+                T3Colors.isDark(context)
+                    ? CupertinoIcons.sun_max
+                    : CupertinoIcons.moon,
+                size: 16,
+                color: T3Colors.inkSecondary(context),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -515,18 +760,18 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
     required List<(String, List<AgentSessionSummary>)> timeBuckets,
     required List<AgentProjectGroup> projectGroups,
     required AgentEngineId? activeEngine,
-    required int pendingApprovalsCount,
   }) {
     final isMac = Platform.isMacOS;
     final mod = isMac ? '⌘' : 'Ctrl+';
+    final topPad = isMac ? 30.0 : 12.0;
 
     return Container(
       color: T3Colors.sidebar(context),
       child: Column(
         children: [
-          // Top toolbar (critical actions live at top of sidebar per `sidebars.md`)
+          // Row 1: Compact Machine Selector + Primary New Thread CTA + Sync
           Padding(
-            padding: const EdgeInsets.fromLTRB(14, 12, 10, 8),
+            padding: EdgeInsets.fromLTRB(12, topPad, 10, 8),
             child: Row(
               children: [
                 Expanded(
@@ -540,217 +785,62 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                     ),
                   ),
                 ),
-                const SizedBox(width: 4),
-                IconButton(
-                  tooltip: 'Tạo phiên mới (${mod}N)',
-                  visualDensity: VisualDensity.compact,
-                  constraints:
-                      const BoxConstraints(minWidth: 32, minHeight: 32),
-                  padding: EdgeInsets.zero,
-                  onPressed: _openNewThread,
-                  icon: Icon(
-                    CupertinoIcons.square_pencil,
-                    size: 18,
-                    color: T3Colors.ink(context),
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'Đồng bộ (${mod}R)',
-                  visualDensity: VisualDensity.compact,
-                  constraints:
-                      const BoxConstraints(minWidth: 32, minHeight: 32),
-                  padding: EdgeInsets.zero,
-                  onPressed: st.isRefreshing ? null : () => st.syncAllEngines(),
-                  icon: st.isRefreshing
-                      ? SizedBox(
-                          width: 15,
-                          height: 15,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 1.8,
-                            color: T3Colors.inkMuted(context),
-                          ),
-                        )
-                      : Icon(
-                          CupertinoIcons.refresh,
-                          size: 16,
-                          color: T3Colors.inkSecondary(context),
-                        ),
-                ),
-                IconButton(
-                  tooltip: 'Ẩn thanh bên (${mod}B)',
-                  visualDensity: VisualDensity.compact,
-                  constraints:
-                      const BoxConstraints(minWidth: 32, minHeight: 32),
-                  padding: EdgeInsets.zero,
-                  onPressed: () => prefs.toggleSidebar(),
-                  icon: Icon(
-                    CupertinoIcons.sidebar_left,
-                    size: 17,
-                    color: T3Colors.inkSecondary(context),
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-          // Account & Cross-Device Sync pill
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(10),
-              onTap: () => showGroupWarRoomSheet(context, state: st),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                decoration: BoxDecoration(
-                  color: T3Colors.accent(context).withValues(alpha: 0.10),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(
-                    color: T3Colors.accent(context).withValues(alpha: 0.30),
-                    width: 0.75,
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      CupertinoIcons.person_3_fill,
-                      size: 16,
-                      color: T3Colors.accent(context),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'Phòng Nhóm AI đa máy',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w700,
-                          color: T3Colors.ink(context),
-                        ),
-                      ),
-                    ),
-                    Icon(
-                      CupertinoIcons.chevron_right,
-                      size: 13,
-                      color: T3Colors.inkMuted(context),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-
-          // Account & Cross-Device Sync pill
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(10),
-              onTap: () => showAccountAuthSheet(context, state: st),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                decoration: BoxDecoration(
-                  color: T3Colors.surface(context),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: T3Colors.border(context), width: 0.75),
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      st.isUserLoggedIn
-                          ? CupertinoIcons.person_crop_circle_fill
-                          : CupertinoIcons.person_crop_circle,
-                      size: 17,
-                      color: st.isUserLoggedIn
-                          ? T3Colors.greenOf(context)
-                          : T3Colors.inkSecondary(context),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        st.isUserLoggedIn
-                            ? '${st.currentUser!.displayName} (@${st.currentUser!.username})'
-                            : 'Đăng nhập / Tạo User đồng bộ',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                          color: T3Colors.ink(context),
-                        ),
-                      ),
-                    ),
-                    if (st.isAccountAdmin)
-                      Padding(
-                        padding: const EdgeInsets.only(left: 4),
-                        child: Icon(
-                          CupertinoIcons.shield_lefthalf_fill,
-                          size: 13,
-                          color: T3Colors.amberOf(context),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-
-          // Primary navigation shortcuts (Threads vs Settings/Hosts + Approvals pill)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-            child: Row(
-              children: [
-                Expanded(
-                  child: _SidebarModeChip(
-                    icon: CupertinoIcons.chat_bubble_2,
-                    label: 'Phiên (${flatItems.length})',
-                    selected: !_showingSettings,
-                    badgeCount: pendingApprovalsCount,
-                    onTap: () => setState(() => _showingSettings = false),
-                  ),
-                ),
                 const SizedBox(width: 6),
-                Expanded(
-                  child: _SidebarModeChip(
-                    icon: CupertinoIcons.desktopcomputer,
-                    label: 'Máy chủ',
-                    selected: _showingSettings,
-                    onTap: () => setState(() => _showingSettings = true),
+                Tooltip(
+                  message: 'Tạo phiên mới (${mod}N)',
+                  child: Material(
+                    color: accent,
+                    borderRadius: BorderRadius.circular(10),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: _openNewThread,
+                      child: SizedBox(
+                        width: 34,
+                        height: 34,
+                        child: Icon(
+                          CupertinoIcons.plus,
+                          size: 17,
+                          color: T3Colors.onAccent(context),
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ],
             ),
           ),
 
-          // Search box
+          // Row 2: Live Filter Input with Command Palette shortcut pill
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
             child: TextField(
               controller: _searchCtrl,
               focusNode: _searchFocus,
               onChanged: (v) => setState(() => _query = v),
-              style: TextStyle(fontSize: 13.5, color: T3Colors.ink(context)),
+              style: TextStyle(fontSize: 13, color: T3Colors.ink(context)),
               decoration: InputDecoration(
                 isDense: true,
                 filled: true,
                 fillColor: T3Colors.elevated(context),
                 contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-                hintText: 'Tìm phiên, dự án… (${mod}K)',
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                hintText: 'Lọc phiên, dự án…',
                 hintStyle: TextStyle(
-                  fontSize: 13,
+                  fontSize: 12.5,
                   color: T3Colors.inkMuted(context),
                 ),
                 prefixIcon: Icon(
                   CupertinoIcons.search,
-                  size: 15,
+                  size: 14,
                   color: T3Colors.inkMuted(context),
                 ),
-                prefixIconConstraints: const BoxConstraints(minWidth: 34),
+                prefixIconConstraints: const BoxConstraints(minWidth: 32),
                 suffixIcon: _query.isNotEmpty
                     ? IconButton(
+                        tooltip: 'Xóa bộ lọc',
                         icon: Icon(
                           CupertinoIcons.clear_circled_solid,
-                          size: 15,
+                          size: 14,
                           color: T3Colors.inkMuted(context),
                         ),
                         onPressed: () {
@@ -758,7 +848,36 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                           setState(() => _query = '');
                         },
                       )
-                    : null,
+                    : Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(6),
+                          onTap: _openCommandPalette,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: T3Colors.surface(context),
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(
+                                color: T3Colors.border(context),
+                                width: 0.75,
+                              ),
+                            ),
+                            child: Text(
+                              '${mod}K',
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w600,
+                                color: T3Colors.inkSecondary(context),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                suffixIconConstraints: const BoxConstraints(minHeight: 24),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(10),
                   borderSide: BorderSide.none,
@@ -767,9 +886,9 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
             ),
           ),
 
-          // Compact Engine filter & Grouping toggle
+          // Row 3: Compact Engine Filter + Grouping + Sync + Collapse
           Padding(
-            padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+            padding: const EdgeInsets.fromLTRB(12, 0, 8, 8),
             child: Row(
               children: [
                 Flexible(
@@ -792,12 +911,12 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                     ],
                     child: Container(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 5,
+                        horizontal: 9,
+                        vertical: 4.5,
                       ),
                       decoration: BoxDecoration(
                         color: T3Colors.elevated(context),
-                        borderRadius: BorderRadius.circular(999),
+                        borderRadius: BorderRadius.circular(8),
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
@@ -810,8 +929,8 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w500,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
                                 color: T3Colors.ink(context),
                               ),
                             ),
@@ -819,7 +938,7 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                           const SizedBox(width: 4),
                           Icon(
                             CupertinoIcons.chevron_down,
-                            size: 11,
+                            size: 10,
                             color: T3Colors.inkMuted(context),
                           ),
                         ],
@@ -828,54 +947,65 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                   ),
                 ),
                 const SizedBox(width: 6),
-                Flexible(
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(999),
-                    onTap: () =>
-                        setState(() => _groupByProject = !_groupByProject),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 5,
-                      ),
-                      decoration: BoxDecoration(
+                InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: () =>
+                      setState(() => _groupByProject = !_groupByProject),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 4.5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: _groupByProject
+                          ? T3Colors.activeWash(context)
+                          : T3Colors.elevated(context),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      _groupByProject ? 'Dự án' : 'Gần đây',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
                         color: _groupByProject
                             ? accent
-                            : T3Colors.elevated(context),
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Text(
-                        _groupByProject ? 'Dự án' : 'Gần đây',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
-                          color: _groupByProject
-                              ? T3Colors.onAccent(context)
-                              : T3Colors.inkSecondary(context),
-                        ),
+                            : T3Colors.inkSecondary(context),
                       ),
                     ),
                   ),
                 ),
                 const Spacer(),
                 IconButton(
-                  tooltip: 'Đổi giao diện Sáng / Tối',
+                  tooltip: 'Đồng bộ (${mod}R)',
                   visualDensity: VisualDensity.compact,
                   constraints:
-                      const BoxConstraints(minWidth: 32, minHeight: 32),
+                      const BoxConstraints(minWidth: 28, minHeight: 28),
                   padding: EdgeInsets.zero,
-                  onPressed: () {
-                    final next = T3Colors.isDark(context)
-                        ? ThemeMode.light
-                        : ThemeMode.dark;
-                    unawaited(prefs.setThemeMode(next));
-                  },
+                  onPressed: st.isRefreshing ? null : () => st.syncAllEngines(),
+                  icon: st.isRefreshing
+                      ? SizedBox(
+                          width: 13,
+                          height: 13,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 1.7,
+                            color: accent,
+                          ),
+                        )
+                      : Icon(
+                          CupertinoIcons.refresh,
+                          size: 14.5,
+                          color: T3Colors.inkSecondary(context),
+                        ),
+                ),
+                IconButton(
+                  tooltip: 'Ẩn thanh phiên (${mod}B)',
+                  visualDensity: VisualDensity.compact,
+                  constraints:
+                      const BoxConstraints(minWidth: 28, minHeight: 28),
+                  padding: EdgeInsets.zero,
+                  onPressed: () => prefs.toggleSidebar(),
                   icon: Icon(
-                    T3Colors.isDark(context)
-                        ? CupertinoIcons.sun_max
-                        : CupertinoIcons.moon,
+                    CupertinoIcons.sidebar_left,
                     size: 15,
                     color: T3Colors.inkSecondary(context),
                   ),
@@ -893,7 +1023,7 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                 child: Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 10,
-                    vertical: 8,
+                    vertical: 7,
                   ),
                   decoration: BoxDecoration(
                     color: T3Colors.amberOf(context).withValues(alpha: 0.12),
@@ -907,17 +1037,17 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                     children: [
                       Icon(
                         CupertinoIcons.wifi_exclamationmark,
-                        size: 15,
+                        size: 14,
                         color: T3Colors.amberOf(context),
                       ),
-                      const SizedBox(width: 8),
+                      const SizedBox(width: 7),
                       Expanded(
                         child: Text(
                           'Chưa kết nối Gateway · Bấm để cài đặt',
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            fontSize: 12,
+                            fontSize: 11.5,
                             fontWeight: FontWeight.w500,
                             color: T3Colors.ink(context),
                           ),
@@ -942,25 +1072,25 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                         children: [
                           Icon(
                             CupertinoIcons.chat_bubble_text,
-                            size: 28,
+                            size: 26,
                             color: T3Colors.inkMuted(context),
                           ),
-                          const SizedBox(height: 10),
+                          const SizedBox(height: 8),
                           Text(
                             _query.isNotEmpty
                                 ? 'Không tìm thấy phiên phù hợp'
                                 : 'Chưa có phiên nào',
                             textAlign: TextAlign.center,
                             style: TextStyle(
-                              fontSize: 13.5,
+                              fontSize: 13,
                               fontWeight: FontWeight.w600,
                               color: T3Colors.ink(context),
                             ),
                           ),
-                          const SizedBox(height: 12),
+                          const SizedBox(height: 10),
                           FilledButton.tonalIcon(
                             onPressed: _openNewThread,
-                            icon: const Icon(CupertinoIcons.plus, size: 15),
+                            icon: const Icon(CupertinoIcons.plus, size: 14),
                             label: const Text('Tạo phiên mới'),
                           ),
                         ],
@@ -968,18 +1098,18 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                     ),
                   )
                 : ListView(
-                    padding: const EdgeInsets.fromLTRB(10, 10, 10, 20),
+                    padding: const EdgeInsets.fromLTRB(8, 8, 8, 20),
                     children: [
                       if (!_groupByProject)
                         for (final bucket in timeBuckets) ...[
                           Padding(
-                            padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
+                            padding: const EdgeInsets.fromLTRB(10, 8, 8, 4),
                             child: Text(
                               bucket.$1,
                               style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                letterSpacing: 0.6,
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0.65,
                                 color: T3Colors.inkMuted(context),
                               ),
                             ),
@@ -1052,10 +1182,10 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                                                     overflow:
                                                         TextOverflow.ellipsis,
                                                     style: TextStyle(
-                                                      fontSize: 11,
+                                                      fontSize: 10.5,
                                                       fontWeight:
-                                                          FontWeight.w600,
-                                                      letterSpacing: 0.5,
+                                                          FontWeight.w700,
+                                                      letterSpacing: 0.55,
                                                       color: T3Colors.inkMuted(
                                                         context,
                                                       ),
@@ -1066,7 +1196,7 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                                                 Text(
                                                   '${group.sessions.length}',
                                                   style: TextStyle(
-                                                    fontSize: 11,
+                                                    fontSize: 10.5,
                                                     color: T3Colors.inkMuted(
                                                       context,
                                                     ),
@@ -1099,7 +1229,7 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                                             : null,
                                         icon: Icon(
                                           CupertinoIcons.plus,
-                                          size: 14,
+                                          size: 13.5,
                                           color: T3Colors.inkSecondary(context),
                                         ),
                                       ),
@@ -1135,10 +1265,11 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
   }
 }
 
-class _SidebarModeChip extends StatelessWidget {
-  const _SidebarModeChip({
+class _RailDestination extends StatefulWidget {
+  const _RailDestination({
     required this.icon,
     required this.label,
+    required this.tooltip,
     required this.selected,
     required this.onTap,
     this.badgeCount = 0,
@@ -1146,69 +1277,96 @@ class _SidebarModeChip extends StatelessWidget {
 
   final IconData icon;
   final String label;
+  final String tooltip;
   final bool selected;
   final VoidCallback onTap;
   final int badgeCount;
 
   @override
+  State<_RailDestination> createState() => _RailDestinationState();
+}
+
+class _RailDestinationState extends State<_RailDestination> {
+  bool _hovered = false;
+
+  @override
   Widget build(BuildContext context) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(10),
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-        decoration: BoxDecoration(
-          color: selected ? T3Colors.activeWash(context) : Colors.transparent,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-            color: selected ? T3Colors.border(context) : Colors.transparent,
-            width: 0.75,
-          ),
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              icon,
-              size: 15,
-              color: selected
-                  ? T3Colors.ink(context)
-                  : T3Colors.inkSecondary(context),
-            ),
-            const SizedBox(width: 6),
-            Flexible(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                  color: selected
-                      ? T3Colors.ink(context)
-                      : T3Colors.inkSecondary(context),
-                ),
+    final accent = T3Colors.accent(context);
+    final fg = widget.selected
+        ? accent
+        : (_hovered ? T3Colors.ink(context) : T3Colors.inkSecondary(context));
+
+    return Tooltip(
+      message: widget.tooltip,
+      child: Semantics(
+        button: true,
+        selected: widget.selected,
+        label: widget.label,
+        child: MouseRegion(
+          onEnter: (_) => setState(() => _hovered = true),
+          onExit: (_) => setState(() => _hovered = false),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: widget.onTap,
+            child: Container(
+              width: 56,
+              padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 2),
+              decoration: BoxDecoration(
+                color: widget.selected
+                    ? T3Colors.activeWash(context)
+                    : (_hovered
+                        ? T3Colors.hoverWash(context)
+                        : Colors.transparent),
+                borderRadius: BorderRadius.circular(12),
               ),
-            ),
-            if (badgeCount > 0) ...[
-              const SizedBox(width: 5),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                decoration: BoxDecoration(
-                  color: T3Colors.red,
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text(
-                  '$badgeCount',
-                  style: const TextStyle(
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w700,
-                    color: Colors.white,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      Icon(widget.icon, size: 19, color: fg),
+                      if (widget.badgeCount > 0)
+                        Positioned(
+                          right: -8,
+                          top: -5,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 4.5,
+                              vertical: 1,
+                            ),
+                            decoration: BoxDecoration(
+                              color: T3Colors.redOf(context),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              '${widget.badgeCount}',
+                              style: const TextStyle(
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
-                ),
+                  const SizedBox(height: 3),
+                  Text(
+                    widget.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight:
+                          widget.selected ? FontWeight.w700 : FontWeight.w500,
+                      color: fg,
+                    ),
+                  ),
+                ],
               ),
-            ],
-          ],
+            ),
+          ),
         ),
       ),
     );
@@ -1242,6 +1400,7 @@ class _DesktopSessionTileState extends State<_DesktopSessionTile> {
     final s = widget.session;
     final running = s.status == 'running';
     final rel = T3Colors.relativeTime(s.updatedAt);
+    final accent = T3Colors.accent(context);
     final subtitle = widget.showProject
         ? '${s.projectLabel} · ${s.engine.shortLabel}'
         : s.engine.displayName;
@@ -1254,17 +1413,25 @@ class _DesktopSessionTileState extends State<_DesktopSessionTile> {
         onTap: widget.onTap,
         child: Container(
           margin: const EdgeInsets.symmetric(vertical: 1.5),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+          padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
           decoration: BoxDecoration(
             color: widget.isActive
                 ? T3Colors.activeWash(context)
-                : (_hovered
-                    ? T3Colors.elevated(context).withValues(alpha: 0.7)
-                    : Colors.transparent),
+                : (_hovered ? T3Colors.hoverWash(context) : Colors.transparent),
             borderRadius: BorderRadius.circular(10),
           ),
           child: Row(
             children: [
+              // Subtle vertical active indicator (`split-views.md › Best practices`)
+              Container(
+                width: 3,
+                height: 28,
+                margin: const EdgeInsets.only(right: 8),
+                decoration: BoxDecoration(
+                  color: widget.isActive ? accent : Colors.transparent,
+                  borderRadius: BorderRadius.circular(99),
+                ),
+              ),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1272,15 +1439,12 @@ class _DesktopSessionTileState extends State<_DesktopSessionTile> {
                     Row(
                       children: [
                         if (running) ...[
-                          Container(
-                            width: 7,
-                            height: 7,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: T3Colors.amberOf(context),
-                            ),
+                          Icon(
+                            CupertinoIcons.bolt_fill,
+                            size: 11,
+                            color: T3Colors.amberOf(context),
                           ),
-                          const SizedBox(width: 6),
+                          const SizedBox(width: 4),
                         ],
                         Expanded(
                           child: Text(
@@ -1288,11 +1452,14 @@ class _DesktopSessionTileState extends State<_DesktopSessionTile> {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              fontSize: 13.5,
+                              fontSize: 13,
                               fontWeight: widget.isActive
                                   ? FontWeight.w600
                                   : FontWeight.w500,
-                              color: T3Colors.ink(context),
+                              color: widget.isActive
+                                  ? T3Colors.ink(context)
+                                  : T3Colors.ink(context)
+                                      .withValues(alpha: 0.92),
                             ),
                           ),
                         ),
@@ -1304,7 +1471,7 @@ class _DesktopSessionTileState extends State<_DesktopSessionTile> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 11.5,
+                        fontSize: 11,
                         color: T3Colors.inkSecondary(context),
                       ),
                     ),
@@ -1317,11 +1484,11 @@ class _DesktopSessionTileState extends State<_DesktopSessionTile> {
                   visualDensity: VisualDensity.compact,
                   padding: EdgeInsets.zero,
                   constraints:
-                      const BoxConstraints(minWidth: 28, minHeight: 28),
+                      const BoxConstraints(minWidth: 26, minHeight: 26),
                   onPressed: widget.onDelete,
                   icon: Icon(
                     CupertinoIcons.trash,
-                    size: 14,
+                    size: 13.5,
                     color: T3Colors.inkMuted(context),
                   ),
                 )
@@ -1329,7 +1496,7 @@ class _DesktopSessionTileState extends State<_DesktopSessionTile> {
                 Text(
                   rel,
                   style: TextStyle(
-                    fontSize: 11,
+                    fontSize: 10.5,
                     color: T3Colors.inkMuted(context),
                     fontFeatures: T3Colors.tabularDigits,
                   ),

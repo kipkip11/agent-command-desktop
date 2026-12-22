@@ -148,34 +148,43 @@ class _HostsSettingsViewState extends State<HostsSettingsView> {
             backgroundColor: T3Colors.canvas(context),
             surfaceTintColor: Colors.transparent,
             scrolledUnderElevation: 0,
-            toolbarHeight: 56,
+            toolbarHeight: isMac ? 66 : 56,
             leading: widget.onBackToThreads != null
-                ? IconButton(
-                    tooltip: 'Quay lại phiên làm việc',
-                    icon: const Icon(CupertinoIcons.chevron_left),
-                    onPressed: widget.onBackToThreads,
+                ? Padding(
+                    padding: EdgeInsets.only(top: isMac ? 14 : 0),
+                    child: IconButton(
+                      tooltip: 'Quay lại phiên làm việc',
+                      icon: const Icon(CupertinoIcons.chevron_left),
+                      onPressed: widget.onBackToThreads,
+                    ),
                   )
                 : null,
-            title: Text(
-              'Máy chủ & Cài đặt Desktop',
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w700,
-                letterSpacing: -0.3,
-                color: T3Colors.ink(context),
+            title: Padding(
+              padding: EdgeInsets.only(top: isMac ? 14 : 0),
+              child: Text(
+                'Máy chủ & Cài đặt Desktop',
+                style: TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -0.3,
+                  color: T3Colors.ink(context),
+                ),
               ),
             ),
             actions: [
-              TextButton.icon(
-                onPressed: st.isRefreshing ? null : () => st.refreshAll(),
-                icon: st.isRefreshing
-                    ? const SizedBox(
-                        width: 14,
-                        height: 14,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(CupertinoIcons.refresh, size: 15),
-                label: const Text('Làm mới'),
+              Padding(
+                padding: EdgeInsets.only(top: isMac ? 14 : 0),
+                child: TextButton.icon(
+                  onPressed: st.isRefreshing ? null : () => st.refreshAll(),
+                  icon: st.isRefreshing
+                      ? const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(CupertinoIcons.refresh, size: 15),
+                  label: const Text('Làm mới'),
+                ),
               ),
               const SizedBox(width: 12),
             ],

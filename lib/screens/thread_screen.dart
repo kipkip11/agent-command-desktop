@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
@@ -6,6 +7,7 @@ import 'package:flutter/material.dart';
 import '../models/agent_models.dart';
 import '../services/agent_state.dart';
 import '../widgets/chat_timeline.dart';
+import '../widgets/group_war_room_sheet.dart';
 import '../widgets/machine_picker_sheet.dart';
 import '../widgets/new_session_sheet.dart';
 import '../widgets/t3_composer.dart';
@@ -20,6 +22,9 @@ class ThreadScreen extends StatefulWidget {
     this.sendOnEnter = true,
     this.leadingWidget,
     this.onOpenSettings,
+    this.inspectorOpen = false,
+    this.onToggleInspector,
+    this.onOpenCommandPalette,
   });
 
   final AgentState state;
@@ -27,6 +32,9 @@ class ThreadScreen extends StatefulWidget {
   final bool sendOnEnter;
   final Widget? leadingWidget;
   final VoidCallback? onOpenSettings;
+  final bool inspectorOpen;
+  final VoidCallback? onToggleInspector;
+  final VoidCallback? onOpenCommandPalette;
 
   @override
   State<ThreadScreen> createState() => _ThreadScreenState();
@@ -141,134 +149,91 @@ class _ThreadScreenState extends State<ThreadScreen> {
     });
   }
 
-  void _showActiveThreadsSheet(
-    List<AgentSessionSummary> items,
-    String? activeId,
-    Set<String> pendingIds,
-    Color accent,
-  ) {
-    showModalBottomSheet<void>(
+  void _showGitFilesDialog(AgentGitStatus git, String projectName) {
+    showDialog<void>(
       context: context,
-      showDragHandle: true,
-      backgroundColor: T3Colors.surface(context),
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Phiên chat đang hoạt động',
-                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
-              ),
-              const SizedBox(height: 10),
-              Flexible(
-                child: ListView.separated(
-                  shrinkWrap: true,
-                  itemCount: items.length,
-                  separatorBuilder: (_, __) => Divider(
-                    height: 1,
-                    color: T3Colors.border(ctx),
-                  ),
-                  itemBuilder: (_, idx) {
-                    final item = items[idx];
-                    final isSelected = item.sessionId == activeId;
-                    final running = item.status == 'running';
-                    final hasApr = pendingIds.contains(item.sessionId);
-                    return ListTile(
-                      selected: isSelected,
-                      leading: Icon(
-                        running
-                            ? CupertinoIcons.bolt_fill
-                            : (hasApr
-                                ? CupertinoIcons.exclamationmark_shield_fill
-                                : CupertinoIcons.chat_bubble_text_fill),
-                        color: running
-                            ? T3Colors.green
-                            : (hasApr ? T3Colors.amber : accent),
-                      ),
-                      title: Text(
-                        item.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontWeight: FontWeight.w600),
-                      ),
-                      subtitle: Text(
-                        '${item.projectLabel} · ${item.engine.displayName}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      trailing: isSelected
-                          ? Icon(CupertinoIcons.checkmark_circle_fill, color: accent)
-                          : null,
-                      onTap: () {
-                        Navigator.of(ctx).pop();
-                        if (!isSelected) {
-                          unawaited(widget.state.openSession(item));
-                        }
-                      },
-                    );
-                  },
+      builder: (ctx) => AlertDialog(
+        backgroundColor: T3Colors.surface(ctx),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: Row(
+          children: [
+            Icon(
+              CupertinoIcons.arrow_branch,
+              size: 17,
+              color: T3Colors.accent(ctx),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                '$projectName · ${git.branch}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: T3Colors.ink(ctx),
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
-      ),
-    );
-  }
-
-  void _showGitFilesSheet(AgentGitStatus git, String projectName) {
-    showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      backgroundColor: T3Colors.surface(context),
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+        content: SizedBox(
+          width: 480,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                '$projectName · ⎇ ${git.branch}',
-                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
-              ),
-              const SizedBox(height: 6),
-              Text(
                 '${git.changedCount} file đang thay đổi',
-                style: TextStyle(color: T3Colors.inkSecondary(ctx)),
+                style: TextStyle(
+                  fontSize: 13,
+                  color: T3Colors.inkSecondary(ctx),
+                ),
               ),
               const SizedBox(height: 12),
               if (git.files.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 16),
-                  child: Text('Working tree sạch (không có thay đổi).'),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  child: Text(
+                    'Working tree sạch (không có thay đổi).',
+                    style: TextStyle(color: T3Colors.inkSecondary(ctx)),
+                  ),
                 )
               else
-                Flexible(
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 340),
                   child: ListView.separated(
                     shrinkWrap: true,
                     itemCount: git.files.length,
-                    separatorBuilder: (_, __) => Divider(height: 1, color: T3Colors.border(ctx)),
+                    separatorBuilder: (_, __) =>
+                        Divider(height: 1, color: T3Colors.border(ctx)),
                     itemBuilder: (_, idx) {
                       final f = git.files[idx];
                       return ListTile(
                         dense: true,
+                        contentPadding:
+                            const EdgeInsets.symmetric(horizontal: 4),
                         leading: Text(
                           f.status,
                           style: TextStyle(
-                            fontFamily: 'Courier',
+                            fontFamily: T3Colors.monoFontFamily,
+                            fontFamilyFallback: T3Colors.monoFontFallback,
                             fontWeight: FontWeight.w800,
                             color: f.status == 'M'
-                                ? T3Colors.amber
-                                : (f.status == '??' ? T3Colors.green : T3Colors.accent(ctx)),
+                                ? T3Colors.amberOf(ctx)
+                                : (f.status == '??'
+                                    ? T3Colors.greenOf(ctx)
+                                    : T3Colors.accent(ctx)),
                           ),
                         ),
                         title: Text(
                           f.path,
-                          style: const TextStyle(fontFamily: 'Courier', fontSize: 12.5),
+                          style: TextStyle(
+                            fontFamily: T3Colors.monoFontFamily,
+                            fontFamilyFallback: T3Colors.monoFontFallback,
+                            fontSize: 12.5,
+                            color: T3Colors.ink(ctx),
+                          ),
                         ),
                       );
                     },
@@ -277,7 +242,390 @@ class _ThreadScreenState extends State<ThreadScreen> {
             ],
           ),
         ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Đóng'),
+          ),
+        ],
       ),
+    );
+  }
+
+  Widget _buildHeader(
+    BuildContext context, {
+    required AgentState st,
+    required AgentSessionSummary? session,
+    required AgentGitStatus? git,
+    required Color accent,
+  }) {
+    final isMac = Platform.isMacOS;
+    final mod = isMac ? '⌘' : 'Ctrl+';
+    final topPad = isMac ? 28.0 : 8.0;
+
+    return Container(
+      padding: EdgeInsets.fromLTRB(
+        widget.leadingWidget != null ? 8 : 20,
+        topPad,
+        14,
+        10,
+      ),
+      decoration: BoxDecoration(
+        color: T3Colors.canvas(context),
+        border: Border(
+          bottom: BorderSide(color: T3Colors.border(context), width: 0.75),
+        ),
+      ),
+      child: Row(
+        children: [
+          if (widget.leadingWidget != null) ...[
+            widget.leadingWidget!,
+            const SizedBox(width: 4),
+          ],
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  session?.title ?? 'Không gian làm việc AI',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.25,
+                    color: T3Colors.ink(context),
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        '${st.activeHost?.name ?? 'Chưa chọn máy'} · ${session?.projectLabel ?? 'Sẵn sàng nhận lệnh'}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: T3Colors.inkSecondary(context),
+                        ),
+                      ),
+                    ),
+                    if (git != null && git.isGit) ...[
+                      const SizedBox(width: 8),
+                      InkWell(
+                        borderRadius: BorderRadius.circular(6),
+                        onTap: () => _showGitFilesDialog(
+                          git,
+                          session?.projectLabel ?? 'Git',
+                        ),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: T3Colors.elevated(context),
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(
+                              color: T3Colors.border(context),
+                              width: 0.75,
+                            ),
+                          ),
+                          child: Text(
+                            git.changedCount > 0
+                                ? '⎇ ${git.branch} (${git.changedCount})'
+                                : '⎇ ${git.branch}',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontFamily: T3Colors.monoFontFamily,
+                              fontFamilyFallback: T3Colors.monoFontFallback,
+                              fontWeight: FontWeight.w600,
+                              fontFeatures: T3Colors.tabularDigits,
+                              color: git.changedCount > 0
+                                  ? T3Colors.amberOf(context)
+                                  : T3Colors.inkSecondary(context),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          // Logical toolbar group (max 3 actions per `toolbars.md › Item groupings`)
+          if (widget.onOpenCommandPalette != null) ...[
+            Tooltip(
+              message: 'Bảng lệnh nhanh (${mod}K)',
+              child: InkWell(
+                borderRadius: BorderRadius.circular(8),
+                onTap: widget.onOpenCommandPalette,
+                child: Container(
+                  height: 32,
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  decoration: BoxDecoration(
+                    color: T3Colors.elevated(context),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                      color: T3Colors.border(context),
+                      width: 0.75,
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        CupertinoIcons.search,
+                        size: 13.5,
+                        color: T3Colors.inkSecondary(context),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        '${mod}K',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: T3Colors.inkSecondary(context),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+          ],
+          Tooltip(
+            message: 'Hội thoại giọng nói 2 chiều với AI',
+            child: InkWell(
+              borderRadius: BorderRadius.circular(8),
+              onTap: () => showVoiceConversationSheet(context, state: st),
+              child: Container(
+                height: 32,
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                decoration: BoxDecoration(
+                  color: T3Colors.activeWash(context),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      CupertinoIcons.waveform,
+                      size: 14.5,
+                      color: accent,
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      'Nói với AI',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: accent,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          if (widget.onToggleInspector != null) ...[
+            const SizedBox(width: 6),
+            IconButton(
+              tooltip: widget.inspectorOpen
+                  ? 'Ẩn Bảng ngữ cảnh (${mod}I)'
+                  : 'Hiện Bảng ngữ cảnh (${mod}I)',
+              visualDensity: VisualDensity.compact,
+              constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+              padding: EdgeInsets.zero,
+              style: IconButton.styleFrom(
+                backgroundColor: widget.inspectorOpen
+                    ? T3Colors.activeWash(context)
+                    : Colors.transparent,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+              ),
+              onPressed: widget.onToggleInspector,
+              icon: Icon(
+                CupertinoIcons.sidebar_right,
+                size: 16.5,
+                color: widget.inspectorOpen
+                    ? accent
+                    : T3Colors.inkSecondary(context),
+              ),
+            ),
+          ] else if (!widget.embeddedInTab) ...[
+            const SizedBox(width: 4),
+            IconButton(
+              tooltip: 'Chọn máy',
+              onPressed: () => showMachinePickerSheet(
+                context,
+                state: st,
+                accent: accent,
+              ),
+              icon: Icon(
+                iconForAgentOs(st.activeHost?.osLabel ?? ''),
+                size: 18,
+                color: T3Colors.inkSecondary(context),
+              ),
+            ),
+            IconButton(
+              tooltip: 'Tạo phiên mới',
+              onPressed: st.isConnected
+                  ? () => showNewSessionSheet(
+                        context,
+                        state: st,
+                        accent: accent,
+                      )
+                  : null,
+              icon: Icon(
+                CupertinoIcons.square_pencil,
+                size: 18,
+                color: T3Colors.ink(context),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEmptyStudioState(
+    BuildContext context, {
+    required AgentState st,
+    required AgentSessionSummary? session,
+    required Color accent,
+  }) {
+    final hostName = st.activeHost?.name ?? 'Agent Command';
+    final cards = <({
+      IconData icon,
+      Color color,
+      String title,
+      String desc,
+      VoidCallback onTap,
+    })>[
+      (
+        icon: CupertinoIcons.doc_text_search,
+        color: accent,
+        title: 'Tóm tắt dự án & Git',
+        desc: 'Xem nhanh cấu trúc mã nguồn và các thay đổi gần đây',
+        onTap: () => _sendQuickPrompt(
+          'Tóm tắt cấu trúc dự án và các thay đổi git gần nhất',
+        ),
+      ),
+      (
+        icon: CupertinoIcons.checkmark_shield,
+        color: T3Colors.greenOf(context),
+        title: 'Chạy test & rà lỗi',
+        desc: 'Kiểm tra unit test, phân tích cảnh báo và đề xuất cách sửa',
+        onTap: () => _sendQuickPrompt(
+          'Chạy toàn bộ unit test và chỉ ra lỗi nếu có',
+        ),
+      ),
+      (
+        icon: CupertinoIcons.waveform_circle_fill,
+        color: T3Colors.amberOf(context),
+        title: 'Hội thoại giọng nói AI',
+        desc: 'Nói trực tiếp 2 chiều bằng tiếng Việt hoặc tiếng Anh',
+        onTap: () => showVoiceConversationSheet(context, state: st),
+      ),
+      (
+        icon: CupertinoIcons.person_3_fill,
+        color: accent,
+        title: 'Phòng Nhóm AI đa máy',
+        desc: 'Giao 1 việc lớn cho nhiều máy Mac & Windows phối hợp xử lý',
+        onTap: () => showGroupWarRoomSheet(context, state: st),
+      ),
+    ];
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(28, 42, 28, 28),
+      children: [
+        Center(
+          child: Container(
+            width: 52,
+            height: 52,
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  accent,
+                  accent.withValues(alpha: 0.72),
+                ],
+              ),
+              borderRadius: BorderRadius.circular(16),
+              boxShadow: [
+                BoxShadow(
+                  color: accent.withValues(alpha: 0.25),
+                  blurRadius: 20,
+                  offset: const Offset(0, 8),
+                ),
+              ],
+            ),
+            child: Icon(
+              CupertinoIcons.sparkles,
+              size: 24,
+              color: T3Colors.onAccent(context),
+            ),
+          ),
+        ),
+        const SizedBox(height: 18),
+        Text(
+          session != null
+              ? session.projectLabel
+              : 'Sẵn sàng trên $hostName',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 24,
+            fontWeight: FontWeight.w700,
+            letterSpacing: -0.5,
+            height: 1.2,
+            color: T3Colors.ink(context),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          session != null
+              ? 'Mọi lệnh và kết quả được đồng bộ hai chiều giữa macOS, Windows và iPhone.'
+              : 'Chọn một phiên ở cột bên trái, dùng bảng lệnh nhanh hoặc chọn tác vụ gợi ý bên dưới.',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 14,
+            height: 1.5,
+            color: T3Colors.inkSecondary(context),
+          ),
+        ),
+        const SizedBox(height: 28),
+        LayoutBuilder(
+          builder: (context, c) {
+            final twoCols = c.maxWidth >= 520;
+            final cardWidth = twoCols ? (c.maxWidth - 12) / 2 : c.maxWidth;
+            return Wrap(
+              spacing: 12,
+              runSpacing: 12,
+              children: [
+                for (final card in cards)
+                  SizedBox(
+                    width: cardWidth,
+                    child: _EmptyStarterCard(
+                      icon: card.icon,
+                      color: card.color,
+                      title: card.title,
+                      description: card.desc,
+                      onTap: card.onTap,
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
+      ],
     );
   }
 
@@ -296,8 +644,6 @@ class _ThreadScreenState extends State<ThreadScreen> {
         final approvals = sid == null
             ? const <AgentPendingApproval>[]
             : st.pendingApprovals.where((a) => a.sessionId == sid).toList();
-        final switcherSessions = st.activeChatSwitcherSessions;
-        final pendingIds = st.pendingApprovals.map((a) => a.sessionId).toSet();
         final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 40;
         if (keyboardOpen && !_wasKeyboardOpen) {
           _wasKeyboardOpen = true;
@@ -312,272 +658,27 @@ class _ThreadScreenState extends State<ThreadScreen> {
         return Scaffold(
           backgroundColor: T3Colors.canvas(context),
           resizeToAvoidBottomInset: !widget.embeddedInTab,
-          appBar: AppBar(
-            toolbarHeight: keyboardOpen ? 46 : 56,
-            backgroundColor: T3Colors.canvas(context),
-            surfaceTintColor: Colors.transparent,
-            scrolledUnderElevation: 0,
-            automaticallyImplyLeading: !widget.embeddedInTab,
-            leading: widget.leadingWidget,
-            titleSpacing: widget.leadingWidget != null
-                ? 4
-                : (widget.embeddedInTab ? 18 : 0),
-            title: InkWell(
-              borderRadius: BorderRadius.circular(12),
-              onTap: switcherSessions.isNotEmpty
-                  ? () => _showActiveThreadsSheet(
-                        switcherSessions,
-                        sid,
-                        pendingIds,
-                        accent,
-                      )
-                  : null,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Flexible(
-                          child: Text(
-                            session?.title ?? 'Chat đang làm việc',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: keyboardOpen ? 15 : 16.5,
-                              fontWeight: FontWeight.w600,
-                              letterSpacing: -0.25,
-                              color: T3Colors.ink(context),
-                            ),
-                          ),
-                        ),
-                        if (switcherSessions.length > 1) ...[
-                          const SizedBox(width: 5),
-                          Icon(
-                            CupertinoIcons.chevron_down,
-                            size: 12,
-                            color: T3Colors.inkMuted(context),
-                          ),
-                        ],
-                      ],
-                    ),
-                    if (!keyboardOpen)
-                      Row(
-                        children: [
-                          Flexible(
-                            child: Text(
-                              '${st.activeHost?.name ?? ''} · ${session?.projectLabel ?? 'Chưa chọn dự án'}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                color: T3Colors.inkSecondary(context),
-                              ),
-                            ),
-                          ),
-                          if (git != null && git.isGit) ...[
-                            const SizedBox(width: 6),
-                            InkWell(
-                              borderRadius: BorderRadius.circular(6),
-                              onTap: () => _showGitFilesSheet(
-                                git,
-                                session?.projectLabel ?? 'Git',
-                              ),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 7,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: T3Colors.elevated(context),
-                                  borderRadius: BorderRadius.circular(6),
-                                ),
-                                child: Text(
-                                  git.changedCount > 0
-                                      ? '${git.branch} (${git.changedCount})'
-                                      : git.branch,
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w500,
-                                    fontFeatures: T3Colors.tabularDigits,
-                                    color: T3Colors.inkSecondary(context),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                  ],
-                ),
-              ),
-            ),
-            actions: [
-              if (!keyboardOpen)
-                SizedBox(
-                  width: 44,
-                  height: 44,
-                  child: IconButton(
-                    tooltip: 'Hội thoại giọng nói với AI Agent',
-                    onPressed: () => showVoiceConversationSheet(
-                      context,
-                      state: st,
-                    ),
-                    icon: Icon(
-                      CupertinoIcons.waveform_circle,
-                      size: 21,
-                      color: T3Colors.ink(context),
-                    ),
-                  ),
-                ),
-              if (!keyboardOpen)
-                SizedBox(
-                  width: 44,
-                  height: 44,
-                  child: IconButton(
-                    tooltip: 'Chọn máy',
-                    onPressed: () => showMachinePickerSheet(
-                      context,
-                      state: st,
-                      accent: accent,
-                    ),
-                    icon: Icon(
-                      iconForAgentOs(st.activeHost?.osLabel ?? ''),
-                      size: 19,
-                      color: T3Colors.inkSecondary(context),
-                    ),
-                  ),
-                ),
-              SizedBox(
-                width: 44,
-                height: 44,
-                child: IconButton(
-                  tooltip: 'Tạo thread mới',
-                  onPressed: st.isConnected
-                      ? () => showNewSessionSheet(
-                            context,
-                            state: st,
-                            accent: accent,
-                          )
-                      : null,
-                  icon: Icon(
-                    CupertinoIcons.square_pencil,
-                    size: 19,
-                    color: T3Colors.ink(context),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 6),
-            ],
-          ),
           body: Column(
             children: [
-              if (!keyboardOpen && switcherSessions.length > 1)
-                SizedBox(
-                  height: 46,
-                  child: ListView.separated(
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                    itemCount: switcherSessions.length,
-                    separatorBuilder: (_, __) => const SizedBox(width: 8),
-                    itemBuilder: (_, idx) {
-                      final item = switcherSessions[idx];
-                      final isSelected = sid == item.sessionId;
-                      final isItemRunning = item.status == 'running' ||
-                          (isSelected && st.isRunning);
-                      final hasApproval = pendingIds.contains(item.sessionId);
-                      return Semantics(
-                        selected: isSelected,
-                        button: true,
-                        label: '${item.projectLabel}: ${item.title}',
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(999),
-                          onTap: isSelected ? null : () => st.openSession(item),
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(minHeight: 38, maxWidth: 215),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                              decoration: BoxDecoration(
-                                color: isSelected
-                                    ? T3Colors.surface(context)
-                                    : T3Colors.elevated(context),
-                                borderRadius: BorderRadius.circular(999),
-                                border: Border.all(
-                                  color: isSelected
-                                      ? T3Colors.accent(context).withValues(alpha: 0.35)
-                                      : (hasApproval
-                                          ? T3Colors.amberOf(context).withValues(alpha: 0.5)
-                                          : Colors.transparent),
-                                  width: 0.85,
-                                ),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  if (isItemRunning)
-                                    SizedBox(
-                                      width: 11,
-                                      height: 11,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 1.7,
-                                        color: T3Colors.amberOf(context),
-                                      ),
-                                    )
-                                  else if (hasApproval)
-                                    Icon(
-                                      CupertinoIcons.exclamationmark_shield_fill,
-                                      size: 13,
-                                      color: T3Colors.amberOf(context),
-                                    )
-                                  else
-                                    Container(
-                                      width: 6,
-                                      height: 6,
-                                      decoration: BoxDecoration(
-                                        shape: BoxShape.circle,
-                                        color: isSelected
-                                            ? T3Colors.greenOf(context)
-                                            : T3Colors.inkMuted(context),
-                                      ),
-                                    ),
-                                  const SizedBox(width: 7),
-                                  Flexible(
-                                    child: Text(
-                                      '${item.projectLabel} · ${item.title}',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 12.5,
-                                        fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
-                                        color: isSelected
-                                            ? T3Colors.ink(context)
-                                            : T3Colors.inkSecondary(context),
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-              Divider(height: 0.75, color: T3Colors.border(context)),
+              _buildHeader(
+                context,
+                st: st,
+                session: session,
+                git: git,
+                accent: accent,
+              ),
               if (!st.isConnected)
                 Container(
                   width: double.infinity,
-                  color: T3Colors.elevated(context),
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                  color: T3Colors.amberOf(context).withValues(alpha: 0.10),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 18, vertical: 7),
                   child: Row(
                     children: [
                       Icon(
                         CupertinoIcons.wifi_exclamationmark,
                         color: T3Colors.amberOf(context),
-                        size: 16,
+                        size: 15,
                       ),
                       const SizedBox(width: 8),
                       Expanded(
@@ -588,25 +689,26 @@ class _ThreadScreenState extends State<ThreadScreen> {
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontSize: 12.5,
-                            color: T3Colors.inkSecondary(context),
+                            color: T3Colors.ink(context),
                           ),
                         ),
                       ),
                       TextButton(
                         style: TextButton.styleFrom(
-                          foregroundColor: T3Colors.ink(context),
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
-                          minimumSize: const Size(44, 40),
+                          foregroundColor: accent,
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          minimumSize: const Size(40, 32),
                           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                         ),
-                        onPressed: st.isRefreshing ? null : () => st.refreshAll(),
+                        onPressed:
+                            st.isRefreshing ? null : () => st.refreshAll(),
                         child: Text(st.isRefreshing ? 'Đang thử…' : 'Thử lại'),
                       ),
                       TextButton(
                         style: TextButton.styleFrom(
                           foregroundColor: T3Colors.ink(context),
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
-                          minimumSize: const Size(44, 40),
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          minimumSize: const Size(40, 32),
                           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                         ),
                         onPressed: () {
@@ -624,281 +726,209 @@ class _ThreadScreenState extends State<ThreadScreen> {
               Expanded(
                 child: Center(
                   child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 920),
+                    constraints: const BoxConstraints(maxWidth: 840),
                     child: Stack(
                       children: [
-                    st.timeline.isEmpty
-                        ? ListView(
-                            padding: EdgeInsets.fromLTRB(
-                              22,
-                              keyboardOpen ? 14 : 32,
-                              22,
-                              24,
-                            ),
-                            children: [
-                              Text(
-                                session != null
-                                    ? session.projectLabel
-                                    : 'Sẵn sàng trên ${st.activeHost?.name ?? 'Gateway'}',
-                                style: TextStyle(
-                                  fontSize: 25,
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: -0.6,
-                                  height: 1.2,
-                                  color: T3Colors.ink(context),
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              Text(
-                                session != null
-                                    ? 'Tin nhắn được lưu riêng theo dự án và đồng bộ hai chiều với máy chủ.'
-                                    : 'Chọn phiên đã đồng bộ ở tab Threads hoặc nhập yêu cầu ngay bên dưới.',
-                                style: TextStyle(
-                                  fontSize: 15,
-                                  height: 1.48,
-                                  color: T3Colors.inkSecondary(context),
-                                ),
-                              ),
-                              const SizedBox(height: 24),
-                              Container(
-                                decoration: BoxDecoration(
-                                  color: T3Colors.surface(context),
-                                  borderRadius: BorderRadius.circular(20),
-                                  border: Border.all(
-                                    color: T3Colors.border(context),
-                                    width: 0.75,
+                        st.timeline.isEmpty
+                            ? _buildEmptyStudioState(
+                                context,
+                                st: st,
+                                session: session,
+                                accent: accent,
+                              )
+                            : ListView.separated(
+                                controller: _scroll,
+                                keyboardDismissBehavior:
+                                    ScrollViewKeyboardDismissBehavior.onDrag,
+                                padding:
+                                    const EdgeInsets.fromLTRB(24, 20, 24, 28),
+                                itemCount: st.timeline.length,
+                                separatorBuilder: (_, __) =>
+                                    const SizedBox(height: 18),
+                                itemBuilder: (_, idx) => RepaintBoundary(
+                                  child: ChatTimelineBubble(
+                                    item: st.timeline[idx],
+                                    accent: accent,
+                                    streamTick: st.streamTick,
                                   ),
-                                  boxShadow: T3Colors.quietShadow(context),
                                 ),
-                                clipBehavior: Clip.antiAlias,
-                                child: Column(
-                                  children: [
-                                    for (var i = 0; i < 3; i++) ...[
-                                      if (i > 0)
-                                        Divider(
-                                          height: 1,
-                                          indent: 18,
-                                          endIndent: 18,
-                                          color: T3Colors.border(context),
+                              ),
+                        if (_userScrolledUp && st.timeline.isNotEmpty)
+                          Positioned(
+                            right: 18,
+                            bottom: 12,
+                            child: T3Colors.liquidGlass(
+                              context,
+                              borderRadius: BorderRadius.circular(999),
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(999),
+                                onTap: () {
+                                  setState(() => _userScrolledUp = false);
+                                  _scrollToBottom();
+                                },
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 7,
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        CupertinoIcons.arrow_down,
+                                        size: 13.5,
+                                        color: accent,
+                                      ),
+                                      const SizedBox(width: 5),
+                                      Text(
+                                        'Cuộn xuống mới nhất',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                          color: T3Colors.ink(context),
                                         ),
-                                      Builder(
-                                        builder: (_) {
-                                          const hints = [
-                                            'Tóm tắt cấu trúc dự án và các thay đổi git gần nhất',
-                                            'Chạy toàn bộ unit test và chỉ ra lỗi nếu có',
-                                            'Kiểm tra hiệu năng và bảo mật của module hiện tại',
-                                          ];
-                                          final hint = hints[i];
-                                          return Row(
-                                            children: [
-                                              Expanded(
-                                                child: InkWell(
-                                                  onTap: () {
-                                                    _input.text = hint;
-                                                    _input.selection =
-                                                        TextSelection.collapsed(
-                                                      offset: hint.length,
-                                                    );
-                                                    _inputFocus.requestFocus();
-                                                  },
-                                                  child: Padding(
-                                                    padding:
-                                                        const EdgeInsets.fromLTRB(
-                                                      18,
-                                                      15,
-                                                      8,
-                                                      15,
-                                                    ),
-                                                    child: Text(
-                                                      hint,
-                                                      style: TextStyle(
-                                                        fontSize: 15,
-                                                        height: 1.38,
-                                                        fontWeight: FontWeight.w500,
-                                                        color: T3Colors.ink(context),
-                                                      ),
-                                                    ),
-                                                  ),
-                                                ),
-                                              ),
-                                              SizedBox(
-                                                width: 48,
-                                                height: 48,
-                                                child: IconButton(
-                                                  tooltip: 'Gửi ngay yêu cầu này',
-                                                  onPressed: () =>
-                                                      _sendQuickPrompt(hint),
-                                                  icon: Icon(
-                                                    CupertinoIcons.arrow_up_circle_fill,
-                                                    color: T3Colors.accent(context),
-                                                    size: 24,
-                                                  ),
-                                                ),
-                                              ),
-                                              const SizedBox(width: 4),
-                                            ],
-                                          );
-                                        },
                                       ),
                                     ],
-                                  ],
+                                  ),
                                 ),
                               ),
-                            ],
-                          )
-                        : ListView.separated(
-                            controller: _scroll,
-                            keyboardDismissBehavior:
-                                ScrollViewKeyboardDismissBehavior.onDrag,
-                            padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
-                            itemCount: st.timeline.length,
-                            separatorBuilder: (_, __) => const SizedBox(height: 18),
-                            itemBuilder: (_, idx) => RepaintBoundary(
-                              child: ChatTimelineBubble(
-                                item: st.timeline[idx],
-                                accent: accent,
-                                streamTick: st.streamTick,
-                              ),
                             ),
                           ),
-                    if (_userScrolledUp && st.timeline.isNotEmpty)
-                      Positioned(
-                        right: 14,
-                        bottom: 10,
-                        child: T3Colors.liquidGlass(
-                          context,
-                          borderRadius: BorderRadius.circular(999),
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(999),
-                            onTap: () {
-                              setState(() => _userScrolledUp = false);
-                              _scrollToBottom();
-                            },
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 8,
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    CupertinoIcons.arrow_down,
-                                    size: 14,
-                                    color: accent,
-                                  ),
-                                  const SizedBox(width: 5),
-                                  Text(
-                                    'Mới nhất',
-                                    style: TextStyle(
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w600,
-                                      color: T3Colors.ink(context),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
+                      ],
+                    ),
+                  ),
                 ),
               ),
-            ),
-          ),
               if (liveLabel.isNotEmpty)
-                LiveAgentStatusBanner(
-                  label: liveLabel,
-                  engine: session?.engine ?? st.selectedEngine,
-                  accent: accent,
-                  onStop: st.stopActiveRun,
-                  canStop: st.isRunning,
+                Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 840),
+                    child: LiveAgentStatusBanner(
+                      label: liveLabel,
+                      engine: session?.engine ?? st.selectedEngine,
+                      accent: accent,
+                      onStop: st.stopActiveRun,
+                      canStop: st.isRunning,
+                    ),
+                  ),
                 ),
               if (st.activeErrorMessage != null)
-                Container(
-                  width: double.infinity,
-                  color: T3Colors.red.withValues(alpha: 0.12),
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                  child: Row(
-                    children: [
-                      const Icon(
-                        CupertinoIcons.exclamationmark_triangle_fill,
-                        color: T3Colors.red,
-                        size: 16,
+                Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 840),
+                    child: Container(
+                      margin: const EdgeInsets.fromLTRB(20, 4, 20, 6),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 9,
                       ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          st.activeErrorMessage!,
-                          style: const TextStyle(fontSize: 12.5),
+                      decoration: BoxDecoration(
+                        color: T3Colors.redOf(context).withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color:
+                              T3Colors.redOf(context).withValues(alpha: 0.35),
+                          width: 0.75,
                         ),
                       ),
-                      if (st.activeErrorMessage!.toUpperCase().contains('ACP') ||
-                          st.activeErrorMessage!.contains('401') ||
-                          st.activeErrorMessage!.toLowerCase().contains('xác thực'))
-                        TextButton(
-                          onPressed: st.isReconnectingEngine
-                              ? null
-                              : () => st.reconnectEngine(st.selectedEngine),
-                          child: Text(
-                            st.isReconnectingEngine ? 'Đang nối…' : 'Reset ACP',
+                      child: Row(
+                        children: [
+                          Icon(
+                            CupertinoIcons.exclamationmark_triangle_fill,
+                            color: T3Colors.redOf(context),
+                            size: 16,
                           ),
-                        ),
-                      TextButton(
-                        onPressed: st.dismissActiveError,
-                        child: const Text('Đóng'),
+                          const SizedBox(width: 9),
+                          Expanded(
+                            child: Text(
+                              st.activeErrorMessage!,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: T3Colors.ink(context),
+                              ),
+                            ),
+                          ),
+                          if (st.activeErrorMessage!
+                                  .toUpperCase()
+                                  .contains('ACP') ||
+                              st.activeErrorMessage!.contains('401') ||
+                              st.activeErrorMessage!
+                                  .toLowerCase()
+                                  .contains('xác thực'))
+                            TextButton(
+                              onPressed: st.isReconnectingEngine
+                                  ? null
+                                  : () => st.reconnectEngine(st.selectedEngine),
+                              child: Text(
+                                st.isReconnectingEngine
+                                    ? 'Đang nối…'
+                                    : 'Reset ACP',
+                              ),
+                            ),
+                          TextButton(
+                            onPressed: st.dismissActiveError,
+                            child: const Text('Đóng'),
+                          ),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
                 ),
               if (st.pendingApprovals.isNotEmpty)
-                Builder(
-                  builder: (_) {
-                    final target = approvals.isNotEmpty
-                        ? approvals.first
-                        : st.pendingApprovals.first;
-                    final total = st.pendingApprovals.length;
-                    return Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (total > 1 || target.sessionId != sid)
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(14, 4, 14, 0),
-                            child: Row(
-                              children: [
-                                const Icon(
-                                  CupertinoIcons.exclamationmark_shield_fill,
-                                  size: 13,
-                                  color: T3Colors.amber,
-                                ),
-                                const SizedBox(width: 6),
-                                Expanded(
-                                  child: Text(
-                                    target.sessionId != sid
-                                        ? 'Yêu cầu duyệt từ thread nền'
-                                        : 'Còn $total yêu cầu chờ duyệt',
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w600,
-                                      color: T3Colors.amber,
+                Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 840),
+                    child: Builder(
+                      builder: (_) {
+                        final target = approvals.isNotEmpty
+                            ? approvals.first
+                            : st.pendingApprovals.first;
+                        final total = st.pendingApprovals.length;
+                        final amber = T3Colors.amberOf(context);
+                        return Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (total > 1 || target.sessionId != sid)
+                              Padding(
+                                padding:
+                                    const EdgeInsets.fromLTRB(20, 4, 20, 0),
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      CupertinoIcons
+                                          .exclamationmark_shield_fill,
+                                      size: 13,
+                                      color: amber,
                                     ),
-                                  ),
+                                    const SizedBox(width: 6),
+                                    Expanded(
+                                      child: Text(
+                                        target.sessionId != sid
+                                            ? 'Yêu cầu duyệt từ phiên nền'
+                                            : 'Còn $total yêu cầu chờ duyệt',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                          color: amber,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                              ],
+                              ),
+                            InlineApprovalCard(
+                              approval: target,
+                              onDecision: (c) => st.respondApproval(target, c),
                             ),
-                          ),
-                        InlineApprovalCard(
-                          approval: target,
-                          onDecision: (c) => st.respondApproval(target, c),
-                        ),
-                      ],
-                    );
-                  },
+                          ],
+                        );
+                      },
+                    ),
+                  ),
                 ),
               Center(
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 920),
+                  constraints: const BoxConstraints(maxWidth: 840),
                   child: T3Composer(
                     controller: _input,
                     focusNode: _inputFocus,
@@ -913,6 +943,101 @@ class _ThreadScreenState extends State<ThreadScreen> {
           ),
         );
       },
+    );
+  }
+}
+
+class _EmptyStarterCard extends StatefulWidget {
+  const _EmptyStarterCard({
+    required this.icon,
+    required this.color,
+    required this.title,
+    required this.description,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final Color color;
+  final String title;
+  final String description;
+  final VoidCallback onTap;
+
+  @override
+  State<_EmptyStarterCard> createState() => _EmptyStarterCardState();
+}
+
+class _EmptyStarterCardState extends State<_EmptyStarterCard> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: widget.onTap,
+        child: AnimatedContainer(
+          duration: MediaQuery.maybeDisableAnimationsOf(context) == true
+              ? Duration.zero
+              : const Duration(milliseconds: 140),
+          padding: const EdgeInsets.all(15),
+          decoration: BoxDecoration(
+            color: _hovered
+                ? T3Colors.elevated(context)
+                : T3Colors.surface(context),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: _hovered
+                  ? widget.color.withValues(alpha: 0.40)
+                  : T3Colors.border(context),
+              width: 0.85,
+            ),
+            boxShadow: T3Colors.quietShadow(context),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: widget.color.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(widget.icon, size: 17, color: widget.color),
+              ),
+              const SizedBox(width: 11),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      widget.title,
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                        color: T3Colors.ink(context),
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      widget.description,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        height: 1.4,
+                        color: T3Colors.inkSecondary(context),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

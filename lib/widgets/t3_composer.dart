@@ -42,6 +42,7 @@ class _T3ComposerState extends State<T3Composer> {
   String _baseTextBeforeVoice = '';
   String _lastAppliedTranscript = '';
   bool _voiceSessionBound = false;
+  bool _inputFocused = false;
 
   AgentVoiceService get _voice => widget.voiceService ?? _ownedVoiceService!;
 
@@ -52,11 +53,23 @@ class _T3ComposerState extends State<T3Composer> {
       _ownedVoiceService = AgentVoiceService();
     }
     _voice.addListener(_onVoiceChanged);
+    widget.focusNode?.addListener(_onFocusChanged);
+  }
+
+  void _onFocusChanged() {
+    final focused = widget.focusNode?.hasFocus ?? false;
+    if (focused != _inputFocused && mounted) {
+      setState(() => _inputFocused = focused);
+    }
   }
 
   @override
   void didUpdateWidget(covariant T3Composer oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.focusNode != widget.focusNode) {
+      oldWidget.focusNode?.removeListener(_onFocusChanged);
+      widget.focusNode?.addListener(_onFocusChanged);
+    }
     if (oldWidget.voiceService != widget.voiceService) {
       final oldService = oldWidget.voiceService ?? _ownedVoiceService;
       oldService?.removeListener(_onVoiceChanged);
@@ -72,6 +85,7 @@ class _T3ComposerState extends State<T3Composer> {
 
   @override
   void dispose() {
+    widget.focusNode?.removeListener(_onFocusChanged);
     _voice.removeListener(_onVoiceChanged);
     _ownedVoiceService?.dispose();
     super.dispose();
@@ -497,15 +511,16 @@ class _T3ComposerState extends State<T3Composer> {
 
     return Padding(
       padding: EdgeInsets.fromLTRB(
-        14,
-        4,
-        14,
-        keyboardOpen ? 8 : (bottomSafe > 0 ? 6 : 8),
+        20,
+        6,
+        20,
+        keyboardOpen ? 8 : (bottomSafe > 0 ? 10 : 14),
       ),
       child: T3Colors.liquidGlass(
         context,
-        borderRadius: BorderRadius.circular(26),
-        padding: const EdgeInsets.fromLTRB(14, 8, 10, 8),
+        borderRadius: BorderRadius.circular(18),
+        padding: const EdgeInsets.fromLTRB(12, 8, 10, 8),
+        borderColor: _inputFocused ? accent.withValues(alpha: 0.50) : null,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -626,9 +641,9 @@ class _T3ComposerState extends State<T3Composer> {
                 keyboardType: TextInputType.multiline,
                 textInputAction: TextInputAction.newline,
                 style: TextStyle(
-                  fontSize: 15,
-                  height: 1.42,
-                  letterSpacing: -0.1,
+                  fontSize: 14,
+                  height: 1.45,
+                  letterSpacing: -0.05,
                   color: T3Colors.ink(context),
                 ),
                 decoration: InputDecoration(
@@ -645,23 +660,24 @@ class _T3ComposerState extends State<T3Composer> {
                           : (attachments.isNotEmpty
                               ? 'Thêm ghi chú hoặc nhấn Enter để gửi tệp…'
                               : (widget.sendOnEnter
-                                  ? 'Nhắn lệnh cho Agent… (Enter gửi, Shift+Enter xuống dòng)'
+                                  ? 'Nhắn lệnh cho Agent… (Enter gửi · Shift+Enter xuống dòng)'
                                   : 'Nhắn lệnh cho Agent… (Cmd/Ctrl+Enter gửi)'))),
                   hintStyle: TextStyle(
-                    fontSize: 14.5,
+                    fontSize: 13.5,
                     color: T3Colors.inkMuted(context),
                   ),
                 ),
               ),
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: 6),
             Row(
               children: [
-                // Attach image / file button (44x44 pt Apple HIG touch target)
+                // Attach image / file button (Desktop 34x34 pt control)
                 SizedBox(
-                  width: 44,
-                  height: 44,
+                  width: 34,
+                  height: 34,
                   child: IconButton(
+                    padding: EdgeInsets.zero,
                     tooltip: 'Đính kèm ảnh hoặc file',
                     onPressed: state.isUploadingAttachments
                         ? null
@@ -670,21 +686,22 @@ class _T3ComposerState extends State<T3Composer> {
                       attachments.isNotEmpty
                           ? CupertinoIcons.paperclip
                           : CupertinoIcons.plus,
-                      size: 20,
+                      size: 18,
                       color: attachments.isNotEmpty
                           ? accent
                           : T3Colors.inkSecondary(context),
                     ),
                   ),
                 ),
-                // Engine, Model & Token Quota Sheet trigger (>= 44pt tap height)
+                const SizedBox(width: 4),
+                // Engine, Model & Token Quota Sheet trigger
                 Flexible(
                   child: Semantics(
                     button: true,
                     label: 'Chọn Model, Engine và xem Quota: $pillDisplayLabel',
                     child: Material(
                       color: T3Colors.elevated(context),
-                      borderRadius: BorderRadius.circular(999),
+                      borderRadius: BorderRadius.circular(10),
                       clipBehavior: Clip.antiAlias,
                       child: InkWell(
                         onTap: () {
@@ -696,9 +713,9 @@ class _T3ComposerState extends State<T3Composer> {
                           );
                         },
                         child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 205, minHeight: 42),
+                          constraints: const BoxConstraints(maxWidth: 215, minHeight: 34),
                           child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
@@ -708,7 +725,7 @@ class _T3ComposerState extends State<T3Composer> {
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
-                                      fontSize: 13,
+                                      fontSize: 12.5,
                                       fontWeight: FontWeight.w500,
                                       fontFeatures: T3Colors.tabularDigits,
                                       color: T3Colors.ink(context),
@@ -718,7 +735,7 @@ class _T3ComposerState extends State<T3Composer> {
                                 const SizedBox(width: 5),
                                 Icon(
                                   CupertinoIcons.chevron_down,
-                                  size: 11,
+                                  size: 10.5,
                                   color: T3Colors.inkMuted(context),
                                 ),
                               ],
@@ -757,11 +774,11 @@ class _T3ComposerState extends State<T3Composer> {
                         )
                         .toList(),
                     child: Container(
-                      constraints: const BoxConstraints(minHeight: 42),
-                      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+                      constraints: const BoxConstraints(minHeight: 34),
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                       decoration: BoxDecoration(
                         color: T3Colors.elevated(context),
-                        borderRadius: BorderRadius.circular(999),
+                        borderRadius: BorderRadius.circular(10),
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
@@ -769,7 +786,7 @@ class _T3ComposerState extends State<T3Composer> {
                           Text(
                             state.selectedHermesProfile,
                             style: TextStyle(
-                              fontSize: 12.5,
+                              fontSize: 12,
                               fontWeight: FontWeight.w500,
                               color: T3Colors.inkSecondary(context),
                             ),
@@ -799,20 +816,20 @@ class _T3ComposerState extends State<T3Composer> {
                         color: _voice.isListening
                             ? T3Colors.redOf(context)
                             : T3Colors.elevated(context),
-                        shape: const CircleBorder(),
+                        borderRadius: BorderRadius.circular(10),
                         clipBehavior: Clip.antiAlias,
                         child: InkWell(
                           onTap: _voice.isStarting
                               ? null
                               : (_voice.isListening ? _stopVoice : _startVoice),
                           child: SizedBox(
-                            width: 44,
-                            height: 44,
+                            width: 34,
+                            height: 34,
                             child: Icon(
                               _voice.isListening
                                   ? CupertinoIcons.mic_fill
                                   : CupertinoIcons.mic,
-                              size: 18,
+                              size: 16,
                               color: _voice.isListening
                                   ? Colors.white
                                   : T3Colors.inkSecondary(context),
@@ -826,10 +843,10 @@ class _T3ComposerState extends State<T3Composer> {
                 ],
                 if (state.isUploadingAttachments)
                   Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
                     child: SizedBox(
-                      width: 22,
-                      height: 22,
+                      width: 20,
+                      height: 20,
                       child: CircularProgressIndicator(
                         strokeWidth: 2,
                         color: accent,
@@ -838,16 +855,20 @@ class _T3ComposerState extends State<T3Composer> {
                   )
                 else if (state.isRunning && !isSteerMode)
                   SizedBox(
-                    width: 44,
-                    height: 44,
+                    width: 34,
+                    height: 34,
                     child: IconButton.filled(
+                      padding: EdgeInsets.zero,
                       style: IconButton.styleFrom(
-                        backgroundColor: T3Colors.red,
+                        backgroundColor: T3Colors.redOf(context),
                         foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
                       ),
                       tooltip: 'Dừng',
                       onPressed: widget.onStop,
-                      icon: const Icon(CupertinoIcons.stop_fill, size: 15),
+                      icon: const Icon(CupertinoIcons.stop_fill, size: 13.5),
                     ),
                   )
                 else
@@ -856,18 +877,18 @@ class _T3ComposerState extends State<T3Composer> {
                     label: isSteerMode ? 'Steer' : 'Gửi lệnh',
                     child: Material(
                       color: state.isConnected ? accent : T3Colors.amberOf(context),
-                      shape: const CircleBorder(),
+                      borderRadius: BorderRadius.circular(10),
                       clipBehavior: Clip.antiAlias,
                       child: InkWell(
                         onTap: _handleSend,
                         child: SizedBox(
-                          width: 44,
-                          height: 44,
+                          width: 34,
+                          height: 34,
                           child: Icon(
                             isSteerMode
                                 ? CupertinoIcons.arrow_branch
                                 : CupertinoIcons.arrow_up,
-                            size: 18,
+                            size: 16,
                             color: state.isConnected ? onAccent : Colors.white,
                           ),
                         ),

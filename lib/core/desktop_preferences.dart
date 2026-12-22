@@ -2,21 +2,25 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Persists desktop-specific UI preferences: ThemeMode, resizable sidebar width,
-/// sidebar visibility, and Enter-to-send composer behavior.
+/// sidebar/inspector visibility, and Enter-to-send composer behavior.
 class DesktopPreferences extends ChangeNotifier {
   static const String _prefThemeKey = 'agent_desktop_theme_mode_v1';
   static const String _prefSidebarWidthKey = 'agent_desktop_sidebar_width_v1';
   static const String _prefSidebarVisibleKey = 'agent_desktop_sidebar_visible_v1';
+  static const String _prefInspectorVisibleKey =
+      'agent_desktop_inspector_visible_v1';
   static const String _prefSendOnEnterKey = 'agent_desktop_send_on_enter_v1';
 
   ThemeMode _themeMode = ThemeMode.system;
-  double _sidebarWidth = 316;
+  double _sidebarWidth = 286;
   bool _sidebarVisible = true;
+  bool _inspectorVisible = true;
   bool _sendOnEnter = true;
 
   ThemeMode get themeMode => _themeMode;
   double get sidebarWidth => _sidebarWidth;
   bool get sidebarVisible => _sidebarVisible;
+  bool get inspectorVisible => _inspectorVisible;
   bool get sendOnEnter => _sendOnEnter;
 
   Future<void> load() async {
@@ -30,9 +34,10 @@ class DesktopPreferences extends ChangeNotifier {
       };
       final width = prefs.getDouble(_prefSidebarWidthKey);
       if (width != null) {
-        _sidebarWidth = width.clamp(240.0, 440.0);
+        _sidebarWidth = width.clamp(230.0, 420.0);
       }
       _sidebarVisible = prefs.getBool(_prefSidebarVisibleKey) ?? true;
+      _inspectorVisible = prefs.getBool(_prefInspectorVisibleKey) ?? true;
       _sendOnEnter = prefs.getBool(_prefSendOnEnterKey) ?? true;
       notifyListeners();
     } catch (_) {}
@@ -54,7 +59,7 @@ class DesktopPreferences extends ChangeNotifier {
   }
 
   void updateSidebarWidthLive(double width) {
-    final clamped = width.clamp(240.0, 440.0);
+    final clamped = width.clamp(230.0, 420.0);
     if ((clamped - _sidebarWidth).abs() < 0.5) return;
     _sidebarWidth = clamped;
     notifyListeners();
@@ -83,6 +88,25 @@ class DesktopPreferences extends ChangeNotifier {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool(_prefSidebarVisibleKey, _sidebarVisible);
+    } catch (_) {}
+  }
+
+  Future<void> toggleInspector() async {
+    _inspectorVisible = !_inspectorVisible;
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_prefInspectorVisibleKey, _inspectorVisible);
+    } catch (_) {}
+  }
+
+  Future<void> setInspectorVisible(bool visible) async {
+    if (_inspectorVisible == visible) return;
+    _inspectorVisible = visible;
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_prefInspectorVisibleKey, _inspectorVisible);
     } catch (_) {}
   }
 

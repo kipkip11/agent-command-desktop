@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/cupertino.dart';
@@ -5,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
+import 'package:markdown/markdown.dart' as md;
 
 import '../models/agent_models.dart';
 import 't3_theme.dart';
@@ -31,25 +33,25 @@ class LiveAgentStatusBanner extends StatelessWidget {
     final ink = T3Colors.ink(context);
     final red = T3Colors.redOf(context);
     return Container(
-      margin: const EdgeInsets.fromLTRB(16, 4, 16, 6),
-      padding: const EdgeInsets.fromLTRB(14, 4, 6, 4),
+      margin: const EdgeInsets.fromLTRB(20, 4, 20, 6),
+      padding: const EdgeInsets.fromLTRB(14, 6, 8, 6),
       decoration: BoxDecoration(
         color: T3Colors.surface(context),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: T3Colors.border(context), width: 0.75),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: accent.withValues(alpha: 0.30), width: 0.85),
         boxShadow: T3Colors.quietShadow(context),
       ),
       child: Row(
         children: [
           if (reduceMotion)
-            Icon(CupertinoIcons.sparkles, size: 14, color: T3Colors.amberOf(context))
+            Icon(CupertinoIcons.sparkles, size: 14, color: accent)
           else
             SizedBox(
               width: 14,
               height: 14,
               child: CircularProgressIndicator(
                 strokeWidth: 1.8,
-                color: T3Colors.amberOf(context),
+                color: accent,
               ),
             ),
           const SizedBox(width: 10),
@@ -59,25 +61,26 @@ class LiveAgentStatusBanner extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontSize: 13.5,
+                fontSize: 13,
                 fontWeight: FontWeight.w500,
                 color: ink,
               ),
             ),
           ),
           if (canStop) ...[
-            const SizedBox(width: 4),
+            const SizedBox(width: 6),
             TextButton.icon(
               style: TextButton.styleFrom(
                 foregroundColor: red,
                 padding: const EdgeInsets.symmetric(horizontal: 10),
-                minimumSize: const Size(44, 44),
+                minimumSize: const Size(36, 32),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
               onPressed: onStop,
-              icon: const Icon(CupertinoIcons.stop_fill, size: 12),
+              icon: const Icon(CupertinoIcons.stop_fill, size: 11.5),
               label: const Text(
                 'Dừng',
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
               ),
             ),
           ],
@@ -105,6 +108,17 @@ class ChatTimelineBubble extends StatefulWidget {
 
 class _ChatTimelineBubbleState extends State<ChatTimelineBubble> {
   bool _thoughtExpanded = false;
+  bool _toolExpanded = false;
+  bool _copiedWholeMessage = false;
+
+  void _copyMessage(String text) {
+    Clipboard.setData(ClipboardData(text: text));
+    HapticFeedback.selectionClick();
+    setState(() => _copiedWholeMessage = true);
+    Timer(const Duration(milliseconds: 1500), () {
+      if (mounted) setState(() => _copiedWholeMessage = false);
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -115,100 +129,111 @@ class _ChatTimelineBubbleState extends State<ChatTimelineBubble> {
 
     switch (item.role) {
       case AgentTimelineRole.user:
-        return Align(
-          alignment: Alignment.centerRight,
-          child: Container(
-            constraints: const BoxConstraints(maxWidth: 320),
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            decoration: BoxDecoration(
-              color: T3Colors.userBubble(context),
-              borderRadius: const BorderRadius.only(
-                topLeft: Radius.circular(22),
-                topRight: Radius.circular(22),
-                bottomLeft: Radius.circular(22),
-                bottomRight: Radius.circular(6),
-              ),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (item.attachments.isNotEmpty) ...[
-                  Wrap(
-                    alignment: WrapAlignment.end,
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: item.attachments.map((att) {
-                      final hasLocalImg = att.isImage &&
-                          att.localPath != null &&
-                          File(att.localPath!).existsSync();
-                      if (hasLocalImg) {
-                        return ClipRRect(
-                          borderRadius: BorderRadius.circular(14),
-                          child: Image.file(
-                            File(att.localPath!),
-                            width: 140,
-                            height: 100,
-                            fit: BoxFit.cover,
-                          ),
-                        );
-                      }
-                      return Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: T3Colors.surface(context),
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(
-                            color: T3Colors.border(context),
-                            width: 0.75,
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              att.isImage
-                                  ? CupertinoIcons.photo
-                                  : CupertinoIcons.doc_text,
-                              size: 13,
-                              color: secondary,
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            final maxBubbleWidth =
+                (constraints.maxWidth * 0.72).clamp(280.0, 600.0);
+            return Align(
+              alignment: Alignment.centerRight,
+              child: Container(
+                constraints: BoxConstraints(maxWidth: maxBubbleWidth),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+                decoration: BoxDecoration(
+                  color: T3Colors.userBubble(context),
+                  borderRadius: const BorderRadius.only(
+                    topLeft: Radius.circular(18),
+                    topRight: Radius.circular(18),
+                    bottomLeft: Radius.circular(18),
+                    bottomRight: Radius.circular(5),
+                  ),
+                  border: Border.all(
+                    color: T3Colors.userBubbleBorder(context),
+                    width: 0.75,
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (item.attachments.isNotEmpty) ...[
+                      Wrap(
+                        alignment: WrapAlignment.end,
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: item.attachments.map((att) {
+                          final hasLocalImg = att.isImage &&
+                              att.localPath != null &&
+                              File(att.localPath!).existsSync();
+                          if (hasLocalImg) {
+                            return ClipRRect(
+                              borderRadius: BorderRadius.circular(12),
+                              child: Image.file(
+                                File(att.localPath!),
+                                width: 160,
+                                height: 110,
+                                fit: BoxFit.cover,
+                              ),
+                            );
+                          }
+                          return Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 6,
                             ),
-                            const SizedBox(width: 6),
-                            Flexible(
-                              child: Text(
-                                att.filename,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: ink,
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w500,
-                                ),
+                            decoration: BoxDecoration(
+                              color: T3Colors.surface(context),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: T3Colors.border(context),
+                                width: 0.75,
                               ),
                             ),
-                          ],
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  att.isImage
+                                      ? CupertinoIcons.photo
+                                      : CupertinoIcons.doc_text,
+                                  size: 13,
+                                  color: secondary,
+                                ),
+                                const SizedBox(width: 6),
+                                Flexible(
+                                  child: Text(
+                                    att.filename,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: ink,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                      if (item.content.isNotEmpty) const SizedBox(height: 8),
+                    ],
+                    if (item.content.isNotEmpty)
+                      SelectableText(
+                        item.content,
+                        style: TextStyle(
+                          color: ink,
+                          fontSize: 14.5,
+                          height: 1.5,
+                          letterSpacing: -0.05,
                         ),
-                      );
-                    }).toList(),
-                  ),
-                  if (item.content.isNotEmpty) const SizedBox(height: 8),
-                ],
-                if (item.content.isNotEmpty)
-                  SelectableText(
-                    item.content,
-                    style: TextStyle(
-                      color: ink,
-                      fontSize: 16.5,
-                      height: 1.44,
-                      letterSpacing: -0.1,
-                    ),
-                  ),
-              ],
-            ),
-          ),
+                      ),
+                  ],
+                ),
+              ),
+            );
+          },
         );
 
       case AgentTimelineRole.assistant:
@@ -219,23 +244,33 @@ class _ChatTimelineBubbleState extends State<ChatTimelineBubble> {
             children: [
               if (item.thought.isNotEmpty) ...[
                 InkWell(
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(8),
                   onTap: () =>
                       setState(() => _thoughtExpanded = !_thoughtExpanded),
-                  child: Padding(
-                    padding:
-                        const EdgeInsets.symmetric(vertical: 6, horizontal: 2),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: T3Colors.elevated(context),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(CupertinoIcons.sparkles, size: 13, color: muted),
+                        Icon(
+                          CupertinoIcons.sparkles,
+                          size: 12.5,
+                          color: widget.accent,
+                        ),
                         const SizedBox(width: 6),
                         Text(
                           'Quá trình suy nghĩ',
                           style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w500,
-                            color: muted,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: secondary,
                           ),
                         ),
                         const SizedBox(width: 4),
@@ -243,7 +278,7 @@ class _ChatTimelineBubbleState extends State<ChatTimelineBubble> {
                           _thoughtExpanded
                               ? CupertinoIcons.chevron_down
                               : CupertinoIcons.chevron_right,
-                          size: 12,
+                          size: 11,
                           color: muted,
                         ),
                       ],
@@ -252,25 +287,28 @@ class _ChatTimelineBubbleState extends State<ChatTimelineBubble> {
                 ),
                 if (_thoughtExpanded)
                   Container(
-                    margin: const EdgeInsets.only(left: 5, top: 4, bottom: 10),
-                    padding: const EdgeInsets.only(left: 14, top: 2, bottom: 2),
+                    margin: const EdgeInsets.only(left: 4, top: 6, bottom: 10),
+                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
                     decoration: BoxDecoration(
+                      color: T3Colors.elevated(context).withValues(alpha: 0.6),
+                      borderRadius: BorderRadius.circular(10),
                       border: Border(
                         left: BorderSide(
-                          color: T3Colors.border(context),
-                          width: 1.5,
+                          color: widget.accent.withValues(alpha: 0.55),
+                          width: 2,
                         ),
                       ),
                     ),
                     child: SelectableText(
                       item.thought,
                       style: TextStyle(
-                        fontSize: 13.5,
-                        height: 1.52,
+                        fontSize: 12.5,
+                        height: 1.55,
                         color: secondary,
                       ),
                     ),
                   ),
+                const SizedBox(height: 6),
               ],
               if (item.content.isNotEmpty) ...[
                 if (isStreaming)
@@ -278,9 +316,9 @@ class _ChatTimelineBubbleState extends State<ChatTimelineBubble> {
                   Text(
                     item.content,
                     style: TextStyle(
-                      fontSize: 16.5,
-                      height: 1.58,
-                      letterSpacing: -0.1,
+                      fontSize: 14.5,
+                      height: 1.62,
+                      letterSpacing: -0.05,
                       color: ink,
                     ),
                   )
@@ -288,41 +326,62 @@ class _ChatTimelineBubbleState extends State<ChatTimelineBubble> {
                   MarkdownBody(
                     data: item.content,
                     selectable: true,
+                    builders: {
+                      'pre': _RichCodeBlockBuilder(),
+                    },
                     styleSheet:
                         MarkdownStyleSheet.fromTheme(Theme.of(context)).copyWith(
                       p: TextStyle(
-                        fontSize: 16.5,
-                        height: 1.58,
-                        letterSpacing: -0.1,
+                        fontSize: 14.5,
+                        height: 1.62,
+                        letterSpacing: -0.05,
                         color: ink,
                       ),
                       h1: TextStyle(
-                        fontSize: 21,
+                        fontSize: 20,
                         fontWeight: FontWeight.w700,
                         letterSpacing: -0.3,
+                        height: 1.35,
                         color: ink,
                       ),
                       h2: TextStyle(
-                        fontSize: 18.5,
+                        fontSize: 17.5,
                         fontWeight: FontWeight.w700,
                         letterSpacing: -0.2,
+                        height: 1.35,
                         color: ink,
                       ),
                       h3: TextStyle(
-                        fontSize: 16.5,
+                        fontSize: 15.5,
                         fontWeight: FontWeight.w600,
+                        height: 1.35,
                         color: ink,
                       ),
+                      listBullet: TextStyle(
+                        fontSize: 14.5,
+                        color: secondary,
+                      ),
+                      blockquoteDecoration: BoxDecoration(
+                        color: T3Colors.elevated(context).withValues(alpha: 0.5),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border(
+                          left: BorderSide(
+                            color: widget.accent.withValues(alpha: 0.6),
+                            width: 3,
+                          ),
+                        ),
+                      ),
                       code: TextStyle(
-                        fontFamily: 'Menlo',
-                        fontSize: 13.5,
+                        fontFamily: T3Colors.monoFontFamily,
+                        fontFamilyFallback: T3Colors.monoFontFallback,
+                        fontSize: 13,
                         color: ink,
                         backgroundColor: T3Colors.codeBg(context),
                       ),
                       codeblockPadding: const EdgeInsets.all(14),
                       codeblockDecoration: BoxDecoration(
                         color: T3Colors.codeBg(context),
-                        borderRadius: BorderRadius.circular(16),
+                        borderRadius: BorderRadius.circular(12),
                         border: Border.all(
                           color: T3Colors.border(context),
                           width: 0.75,
@@ -331,30 +390,42 @@ class _ChatTimelineBubbleState extends State<ChatTimelineBubble> {
                     ),
                   ),
                 if (!isStreaming) ...[
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 8),
                   Row(
                     children: [
-                      SizedBox(
-                        width: 44,
-                        height: 44,
-                        child: IconButton(
-                          padding: EdgeInsets.zero,
-                          tooltip: 'Sao chép',
-                          icon: Icon(
-                            CupertinoIcons.doc_on_doc,
-                            size: 16,
-                            color: muted,
+                      InkWell(
+                        borderRadius: BorderRadius.circular(8),
+                        onTap: () => _copyMessage(item.content),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 5,
                           ),
-                          onPressed: () {
-                            Clipboard.setData(ClipboardData(text: item.content));
-                            HapticFeedback.selectionClick();
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text('Đã sao chép nội dung'),
-                                duration: Duration(seconds: 1),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                _copiedWholeMessage
+                                    ? CupertinoIcons.checkmark_alt
+                                    : CupertinoIcons.doc_on_doc,
+                                size: 13.5,
+                                color: _copiedWholeMessage
+                                    ? T3Colors.greenOf(context)
+                                    : muted,
                               ),
-                            );
-                          },
+                              const SizedBox(width: 5),
+                              Text(
+                                _copiedWholeMessage ? 'Đã sao chép' : 'Sao chép',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w500,
+                                  color: _copiedWholeMessage
+                                      ? T3Colors.greenOf(context)
+                                      : muted,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ],
@@ -370,13 +441,13 @@ class _ChatTimelineBubbleState extends State<ChatTimelineBubble> {
                         height: 14,
                         child: CircularProgressIndicator(
                           strokeWidth: 1.8,
-                          color: T3Colors.amberOf(context),
+                          color: widget.accent,
                         ),
                       ),
                       const SizedBox(width: 9),
                       Text(
                         'Đang phản hồi…',
-                        style: TextStyle(fontSize: 14.5, color: secondary),
+                        style: TextStyle(fontSize: 13.5, color: secondary),
                       ),
                     ],
                   ),
@@ -396,80 +467,154 @@ class _ChatTimelineBubbleState extends State<ChatTimelineBubble> {
       case AgentTimelineRole.tool:
         final done = item.status == 'completed';
         final err = item.status == 'error' || item.status == 'failed';
+        final hasOutput = item.content.trim().isNotEmpty;
+        final statusColor = err
+            ? T3Colors.redOf(context)
+            : (done ? T3Colors.greenOf(context) : T3Colors.amberOf(context));
+        final statusText = err ? 'Lỗi' : (done ? 'Hoàn tất' : 'Đang chạy');
+        final statusIcon = err
+            ? CupertinoIcons.xmark_circle_fill
+            : (done
+                ? CupertinoIcons.checkmark_circle_fill
+                : CupertinoIcons.bolt_fill);
+
         return Container(
-          margin: const EdgeInsets.only(left: 5),
-          padding: const EdgeInsets.only(left: 14, top: 4, bottom: 4),
           decoration: BoxDecoration(
-            border: Border(
-              left: BorderSide(color: T3Colors.border(context), width: 1.5),
+            color: T3Colors.surface(context),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: err
+                  ? T3Colors.redOf(context).withValues(alpha: 0.35)
+                  : T3Colors.border(context),
+              width: 0.75,
             ),
           ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: !done && !err
-                    ? SizedBox(
-                        width: 12,
-                        height: 12,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 1.8,
-                          color: T3Colors.amberOf(context),
+              InkWell(
+                onTap: hasOutput
+                    ? () => setState(() => _toolExpanded = !_toolExpanded)
+                    : null,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 9,
+                  ),
+                  child: Row(
+                    children: [
+                      if (!done && !err)
+                        SizedBox(
+                          width: 13,
+                          height: 13,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 1.7,
+                            color: statusColor,
+                          ),
+                        )
+                      else
+                        Icon(statusIcon, size: 14, color: statusColor),
+                      const SizedBox(width: 9),
+                      Expanded(
+                        child: Text(
+                          item.title ?? 'Thực thi công cụ',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: ink,
+                          ),
                         ),
-                      )
-                    : Container(
-                        width: 7,
-                        height: 7,
+                      ),
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2,
+                        ),
                         decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: done
-                              ? T3Colors.greenOf(context)
-                              : T3Colors.redOf(context),
+                          color: statusColor.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          statusText,
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w600,
+                            color: statusColor,
+                          ),
                         ),
                       ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      item.title ?? 'Tool',
-                      style: TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w500,
-                        color: secondary,
-                      ),
-                    ),
-                    if (item.content.isNotEmpty) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        item.content,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontFamily: 'Menlo',
+                      if (hasOutput) ...[
+                        const SizedBox(width: 6),
+                        Icon(
+                          _toolExpanded
+                              ? CupertinoIcons.chevron_up
+                              : CupertinoIcons.chevron_down,
+                          size: 12,
                           color: muted,
                         ),
-                      ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
               ),
+              if (hasOutput && !_toolExpanded)
+                InkWell(
+                  onTap: () => setState(() => _toolExpanded = true),
+                  child: Container(
+                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 9),
+                    child: Text(
+                      item.content.trim(),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontFamily: T3Colors.monoFontFamily,
+                        fontFamilyFallback: T3Colors.monoFontFallback,
+                        color: muted,
+                      ),
+                    ),
+                  ),
+                ),
+              if (hasOutput && _toolExpanded) ...[
+                Divider(height: 1, color: T3Colors.border(context)),
+                Container(
+                  color: T3Colors.codeBg(context),
+                  padding: const EdgeInsets.all(12),
+                  constraints: const BoxConstraints(maxHeight: 280),
+                  child: SingleChildScrollView(
+                    child: SelectableText(
+                      item.content.trim(),
+                      style: TextStyle(
+                        fontSize: 12,
+                        height: 1.5,
+                        fontFamily: T3Colors.monoFontFamily,
+                        fontFamilyFallback: T3Colors.monoFontFallback,
+                        color: ink,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ],
           ),
         );
 
       case AgentTimelineRole.system:
         return Center(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 2),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+              color: T3Colors.elevated(context),
+              borderRadius: BorderRadius.circular(999),
+            ),
             child: Text(
               item.content,
               style: TextStyle(
-                fontSize: 12.5,
+                fontSize: 11.5,
                 fontWeight: FontWeight.w500,
                 color: muted,
               ),
@@ -477,6 +622,145 @@ class _ChatTimelineBubbleState extends State<ChatTimelineBubble> {
           ),
         );
     }
+  }
+}
+
+/// Renders Markdown fenced code blocks with a Studio header bar (language + 1-click Copy)
+/// and platform-native monospace typography (`SF Mono` on macOS, `Cascadia Code` on Windows).
+class _RichCodeBlockBuilder extends MarkdownElementBuilder {
+  @override
+  Widget? visitElementAfter(md.Element element, TextStyle? preferredStyle) {
+    var language = '';
+    var code = element.textContent;
+    if (element.children != null && element.children!.isNotEmpty) {
+      final first = element.children!.first;
+      if (first is md.Element && first.tag == 'code') {
+        final cls = first.attributes['class'] ?? '';
+        if (cls.startsWith('language-')) {
+          language = cls.substring('language-'.length).trim();
+        }
+        code = first.textContent;
+      }
+    }
+    if (code.endsWith('\n')) {
+      code = code.substring(0, code.length - 1);
+    }
+    return _StudioCodeBlock(code: code, language: language);
+  }
+}
+
+class _StudioCodeBlock extends StatefulWidget {
+  const _StudioCodeBlock({required this.code, required this.language});
+
+  final String code;
+  final String language;
+
+  @override
+  State<_StudioCodeBlock> createState() => _StudioCodeBlockState();
+}
+
+class _StudioCodeBlockState extends State<_StudioCodeBlock> {
+  bool _copied = false;
+
+  void _copy() {
+    Clipboard.setData(ClipboardData(text: widget.code));
+    HapticFeedback.selectionClick();
+    setState(() => _copied = true);
+    Timer(const Duration(milliseconds: 1500), () {
+      if (mounted) setState(() => _copied = false);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final label = widget.language.isEmpty ? 'code' : widget.language;
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 8),
+      decoration: BoxDecoration(
+        color: T3Colors.codeBg(context),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: T3Colors.border(context), width: 0.75),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            padding: const EdgeInsets.fromLTRB(12, 6, 8, 6),
+            decoration: BoxDecoration(
+              color: T3Colors.codeHeaderBg(context),
+              border: Border(
+                bottom: BorderSide(color: T3Colors.border(context), width: 0.75),
+              ),
+            ),
+            child: Row(
+              children: [
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontFamily: T3Colors.monoFontFamily,
+                    fontFamilyFallback: T3Colors.monoFontFallback,
+                    fontWeight: FontWeight.w600,
+                    color: T3Colors.inkSecondary(context),
+                  ),
+                ),
+                const Spacer(),
+                InkWell(
+                  borderRadius: BorderRadius.circular(6),
+                  onTap: _copy,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 3,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          _copied
+                              ? CupertinoIcons.checkmark_alt
+                              : CupertinoIcons.doc_on_doc,
+                          size: 12.5,
+                          color: _copied
+                              ? T3Colors.greenOf(context)
+                              : T3Colors.inkSecondary(context),
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          _copied ? 'Đã chép' : 'Sao chép',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: _copied
+                                ? T3Colors.greenOf(context)
+                                : T3Colors.inkSecondary(context),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.all(13),
+            child: SelectableText(
+              widget.code,
+              style: TextStyle(
+                fontFamily: T3Colors.monoFontFamily,
+                fontFamilyFallback: T3Colors.monoFontFallback,
+                fontSize: 12.8,
+                height: 1.55,
+                color: T3Colors.ink(context),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 
@@ -497,11 +781,11 @@ class InlineApprovalCard extends StatelessWidget {
     final onAccent = T3Colors.onAccent(context);
 
     return Container(
-      margin: const EdgeInsets.fromLTRB(16, 6, 16, 6),
-      padding: const EdgeInsets.all(16),
+      margin: const EdgeInsets.fromLTRB(20, 6, 20, 6),
+      padding: const EdgeInsets.all(15),
       decoration: BoxDecoration(
         color: T3Colors.surface(context),
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(
           color: amber.withValues(alpha: 0.45),
           width: 0.9,
@@ -519,7 +803,7 @@ class InlineApprovalCard extends StatelessWidget {
                 child: Text(
                   '${approval.engine.displayName}: ${approval.title}',
                   style: TextStyle(
-                    fontSize: 14.5,
+                    fontSize: 13.5,
                     fontWeight: FontWeight.w600,
                     color: T3Colors.ink(context),
                   ),
@@ -531,16 +815,17 @@ class InlineApprovalCard extends StatelessWidget {
             const SizedBox(height: 10),
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.all(12),
+              padding: const EdgeInsets.all(11),
               decoration: BoxDecoration(
                 color: T3Colors.codeBg(context),
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(10),
                 border: Border.all(color: T3Colors.border(context), width: 0.75),
               ),
               child: SelectableText(
                 approval.command,
                 style: TextStyle(
-                  fontFamily: 'Menlo',
+                  fontFamily: T3Colors.monoFontFamily,
+                  fontFamilyFallback: T3Colors.monoFontFallback,
                   fontSize: 12.5,
                   color: T3Colors.ink(context),
                 ),
@@ -556,9 +841,9 @@ class InlineApprovalCard extends StatelessWidget {
                 style: FilledButton.styleFrom(
                   backgroundColor: accent,
                   foregroundColor: onAccent,
-                  minimumSize: const Size(44, 44),
+                  minimumSize: const Size(40, 36),
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(10),
                   ),
                 ),
                 onPressed: () => onDecision('once'),
@@ -569,9 +854,9 @@ class InlineApprovalCard extends StatelessWidget {
                   style: OutlinedButton.styleFrom(
                     foregroundColor: T3Colors.ink(context),
                     side: BorderSide(color: T3Colors.border(context)),
-                    minimumSize: const Size(44, 44),
+                    minimumSize: const Size(40, 36),
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(10),
                     ),
                   ),
                   onPressed: () => onDecision('session'),
@@ -583,9 +868,9 @@ class InlineApprovalCard extends StatelessWidget {
                   side: BorderSide(
                     color: T3Colors.redOf(context).withValues(alpha: 0.5),
                   ),
-                  minimumSize: const Size(44, 44),
+                  minimumSize: const Size(40, 36),
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(10),
                   ),
                 ),
                 onPressed: () => onDecision('deny'),

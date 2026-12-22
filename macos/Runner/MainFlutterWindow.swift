@@ -6,10 +6,14 @@ class MainFlutterWindow: NSWindow {
     let flutterViewController = FlutterViewController()
     self.contentViewController = flutterViewController
 
-    let defaultSize = NSSize(width: 1280, height: 820)
+    let defaultSize = NSSize(width: 1360, height: 860)
     self.minSize = NSSize(width: 900, height: 620)
     self.title = "Agent Command"
-    self.titleVisibility = .visible
+    // Seamless macOS Sequoia chrome: integrate sidebar & toolbar cleanly under traffic lights
+    self.titleVisibility = .hidden
+    self.titlebarAppearsTransparent = true
+    self.styleMask.insert(.fullSizeContentView)
+    self.isMovableByWindowBackground = false
 
     if let screenFrame = NSScreen.main?.visibleFrame {
       let width = min(defaultSize.width, screenFrame.width - 48)

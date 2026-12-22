@@ -46,13 +46,12 @@ class MachineSwitcherPill extends StatelessWidget {
           onTap();
         },
         child: Container(
-          constraints: const BoxConstraints(minHeight: 44),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          constraints: const BoxConstraints(minHeight: 34),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
           decoration: BoxDecoration(
             color: T3Colors.surface(context),
-            borderRadius: BorderRadius.circular(999),
+            borderRadius: BorderRadius.circular(10),
             border: Border.all(color: T3Colors.border(context), width: 0.75),
-            boxShadow: T3Colors.quietShadow(context),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -69,24 +68,24 @@ class MachineSwitcherPill extends StatelessWidget {
                           : T3Colors.redOf(context)),
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 7),
               Flexible(
                 child: Text(
                   host?.name ?? 'Chọn máy',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 13.5,
+                    fontSize: 12.5,
                     fontWeight: FontWeight.w600,
-                    letterSpacing: -0.15,
+                    letterSpacing: -0.1,
                     color: T3Colors.ink(context),
                   ),
                 ),
               ),
-              const SizedBox(width: 5),
+              const SizedBox(width: 4),
               Icon(
                 CupertinoIcons.chevron_down,
-                size: 12,
+                size: 11,
                 color: T3Colors.inkMuted(context),
               ),
             ],
