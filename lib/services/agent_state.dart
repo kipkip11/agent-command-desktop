@@ -1590,13 +1590,16 @@ class AgentState extends ChangeNotifier {
     final reason = stopReason.trim().toLowerCase();
     if (reason == 'cancelled') return;
     final isEmptyTurn = reason == 'empty_turn';
-    final isError = reason == 'error' || isEmptyTurn;
+    final isInterrupted = reason == 'interrupted';
+    final isError = reason == 'error' || isEmptyTurn || isInterrupted;
     HapticFeedback.mediumImpact();
     final title = isEmptyTurn
         ? 'AI Agent dừng giữa chừng (${engine.displayName})'
-        : (isError
-            ? 'AI Agent gặp lỗi (${engine.displayName})'
-            : 'AI Agent đã hoàn thành (${engine.displayName})');
+        : (isInterrupted
+            ? 'AI Agent bị gián đoạn (${engine.displayName})'
+            : (isError
+                ? 'AI Agent gặp lỗi (${engine.displayName})'
+                : 'AI Agent đã hoàn thành (${engine.displayName})'));
     final cleanPreview = preview.trim();
     final body = cleanPreview.isNotEmpty
         ? (cleanPreview.length > 150
@@ -1604,9 +1607,11 @@ class AgentState extends ChangeNotifier {
             : cleanPreview)
         : (isEmptyTurn
             ? 'AI dừng trước khi xuất phản hồi. Mở phiên và gửi "tiếp tục" để chạy nốt.'
-            : (sessionTitle.trim().isNotEmpty
-                ? 'Phiên "${sessionTitle.trim()}" đã làm xong. Chạm để xem kết quả.'
-                : 'Tác vụ đã hoàn tất. Chạm để xem kết quả.'));
+            : (isInterrupted
+                ? 'Gateway vừa khởi động lại trong lúc phiên đang chạy. Chạm để xem trạng thái.'
+                : (sessionTitle.trim().isNotEmpty
+                    ? 'Phiên "${sessionTitle.trim()}" đã làm xong. Chạm để xem kết quả.'
+                    : 'Tác vụ đã hoàn tất. Chạm để xem kết quả.')));
     unawaited(
       DesktopNotificationService.instance.showNotification(
         eventKey: eventKey,
@@ -1962,8 +1967,18 @@ class AgentState extends ChangeNotifier {
       _activeErrorMessage = e.toString();
     } finally {
       _isRunning = false;
+      _liveStatusMessage = null;
       _stopRunPolling();
+      if (_timeline.isNotEmpty &&
+          _timeline.last.role == AgentTimelineRole.assistant) {
+        _timeline.last.isStreaming = false;
+      }
       _updateSessionMeta(session.sessionId, status: 'idle');
+      Future<void>.delayed(const Duration(milliseconds: 350), () {
+        if (!_disposed && _activeSession?.sessionId == session.sessionId) {
+          unawaited(_refreshActiveSessionDelta());
+        }
+      });
     }
     if (!_disposed) notifyListeners();
   }
@@ -2040,7 +2055,7 @@ class AgentState extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
-  Future<void> _connectStream(String sessionId) async {
+  Future<void> _connectStream(String sessionId, {bool isReconnect = false}) async {
     await _disconnectStream();
     try {
       final ws = await _client.connectWebSocket(
@@ -2054,6 +2069,13 @@ class AgentState extends ChangeNotifier {
       _ws = ws;
       // Stop HTTP fallback polling once live WebSocket stream is active (eliminates after_seq=0 spam).
       _stopRunPolling();
+      if (isReconnect) {
+        if (_liveStatusMessage?.contains('kết nối lại Gateway') ?? false) {
+          _liveStatusMessage = null;
+          if (!_disposed) notifyListeners();
+        }
+        unawaited(_refreshActiveSessionDelta());
+      }
       _wsSub = ws.listen(
         (raw) {
           if (raw is! String) return;
@@ -2099,13 +2121,17 @@ class AgentState extends ChangeNotifier {
   void _scheduleReconnect(String sessionId) {
     _ws = null;
     if (_disposed || _activeSession?.sessionId != sessionId) return;
-    if (_isRunning && _pollTimer == null) {
-      _startRunPolling(_activeSession!);
+    if (_isRunning) {
+      _liveStatusMessage = '🔄 Mất kết nối tạm thời — đang kết nối lại Gateway…';
+      notifyListeners();
+      if (_pollTimer == null) {
+        _startRunPolling(_activeSession!);
+      }
     }
     _reconnectTimer?.cancel();
     _reconnectTimer = Timer(const Duration(seconds: 2), () {
       if (!_disposed && _activeSession?.sessionId == sessionId) {
-        unawaited(_connectStream(sessionId));
+        unawaited(_connectStream(sessionId, isReconnect: true));
       }
     });
   }
@@ -2280,6 +2306,18 @@ class AgentState extends ChangeNotifier {
           if (!_isRunning) _liveStatusMessage = null;
           _updateSessionMeta(event.sessionId, status: s);
           _syncLiveStatusBadge();
+        }
+      case 'system':
+        final text = (event.data['text'] ?? event.data['message'] ?? '').toString().trim();
+        if (text.isNotEmpty && !_timeline.any((item) => item.id == 'ev-${event.seq}')) {
+          _timeline.add(
+            AgentTimelineItem(
+              id: 'ev-${event.seq}',
+              role: AgentTimelineRole.system,
+              content: text,
+            ),
+          );
+          _scheduleSaveTimeline();
         }
       case 'error':
         _activeErrorMessage =
@@ -2478,6 +2516,13 @@ class AgentState extends ChangeNotifier {
               final title = (data['title'] ?? '').toString();
               final evId = (data['event_id'] ?? sid).toString();
               if (sid.isNotEmpty) {
+                final isCurrentActive = _activeSession?.sessionId == sid;
+                if (isCurrentActive) {
+                  _isRunning = false;
+                  _liveStatusMessage = null;
+                  _stopRunPolling();
+                  unawaited(_refreshActiveSessionDelta());
+                }
                 _updateSessionMeta(
                   sid,
                   status: 'idle',
