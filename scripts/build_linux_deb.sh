@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT_DIR"
+
+VERSION="$(grep '^version:' pubspec.yaml | head -n1 | awk '{print $2}' | cut -d+ -f1)"
+VERSION="${VERSION:-1.8.0}"
+BUNDLE_DIR="$ROOT_DIR/build/linux/x64/release/bundle"
+DIST_DIR="$ROOT_DIR/dist"
+OUT_DEB="${1:-$DIST_DIR/agent-command-desktop_amd64.deb}"
+
+if [ ! -d "$BUNDLE_DIR" ]; then
+  echo "Lỗi: Không tìm thấy bundle Linux tại $BUNDLE_DIR. Hãy chạy 'flutter build linux --release' trước." >&2
+  exit 1
+fi
+
+mkdir -p "$DIST_DIR"
+STAGE="$(mktemp -d)"
+trap 'rm -rf "$STAGE"' EXIT
+
+PKG_ROOT="$STAGE/pkg"
+OPT_DIR="$PKG_ROOT/opt/agent-command-desktop"
+BIN_DIR="$PKG_ROOT/usr/local/bin"
+APP_DIR="$PKG_ROOT/usr/share/applications"
+DEBIAN_DIR="$PKG_ROOT/DEBIAN"
+
+mkdir -p "$OPT_DIR" "$BIN_DIR" "$APP_DIR" "$DEBIAN_DIR"
+cp -a "$BUNDLE_DIR/." "$OPT_DIR/"
+chmod 755 "$OPT_DIR/agent_command_desktop"
+
+cat > "$BIN_DIR/agent-command-desktop" <<'EOF'
+#!/bin/sh
+exec /opt/agent-command-desktop/agent_command_desktop "$@"
+EOF
+chmod 755 "$BIN_DIR/agent-command-desktop"
+
+cat > "$APP_DIR/agent-command-desktop.desktop" <<'EOF'
+[Desktop Entry]
+Name=Agent Command
+Comment=Multi-machine AI Agent Desktop (Antigravity, Hermes, DeepSeek Harness)
+Exec=/usr/local/bin/agent-command-desktop
+Terminal=false
+Type=Application
+Categories=Development;Utility;
+StartupWMClass=agent_command_desktop
+EOF
+
+cat > "$DEBIAN_DIR/control" <<EOF
+Package: agent-command-desktop
+Version: ${VERSION}
+Section: utils
+Priority: optional
+Architecture: amd64
+Depends: libgtk-3-0, libblkid1, liblzma5
+Maintainer: Hoang Quoc <admin@hoangquoc.click>
+Description: Agent Command Desktop (Multi-Machine AI Agent Controller)
+ Native Flutter desktop client for Antigravity, Hermes, and DeepSeek Harness
+ across macOS, Windows, and Ubuntu/Linux with Hub Relay and Group AI v3.
+EOF
+
+rm -f "$OUT_DEB"
+dpkg-deb --build --root-owner-group "$PKG_ROOT" "$OUT_DEB"
+echo "✅ Đã đóng gói xong Ubuntu Desktop v${VERSION}: $OUT_DEB"
+ls -lh "$OUT_DEB"

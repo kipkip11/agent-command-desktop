@@ -10,7 +10,7 @@ import 'agent_gateway_client.dart';
 import 'agent_state.dart';
 
 /// Current compiled Desktop release version (kept in sync with pubspec.yaml).
-const String kDesktopAppVersion = '1.7.2';
+const String kDesktopAppVersion = '1.8.0';
 
 class DesktopUpdateInfo {
   const DesktopUpdateInfo({
@@ -183,8 +183,9 @@ class DesktopUpdateService extends ChangeNotifier {
         _latestGatewayVersion = (gw['version'] ?? '').toString();
       }
 
-      final platformKey =
-          Platform.isMacOS ? 'desktop_macos' : 'desktop_windows';
+      final platformKey = Platform.isMacOS
+          ? 'desktop_macos'
+          : (Platform.isLinux ? 'desktop_linux' : 'desktop_windows');
       final raw = data[platformKey];
       if (raw is! Map || raw['available'] != true) {
         if (!silent) {
@@ -197,21 +198,23 @@ class DesktopUpdateService extends ChangeNotifier {
       final remoteVer = (raw['version'] ?? '').toString().trim();
       if (remoteVer.isNotEmpty && isNewerVersion(remoteVer, kDesktopAppVersion)) {
         final prevVer = _availableUpdate?.version;
+        final defaultFile = Platform.isMacOS
+            ? 'AgentCommand-macOS.pkg'
+            : (Platform.isLinux
+                ? 'agent-command-desktop_amd64.deb'
+                : 'AgentCommand-Setup-Windows-x64.exe');
+        final defaultDlPath = Platform.isMacOS
+            ? '/v1/updates/download/macos'
+            : (Platform.isLinux
+                ? '/v1/updates/download/linux'
+                : '/v1/updates/download/windows');
         _availableUpdate = DesktopUpdateInfo(
           version: remoteVer,
-          fileName: (raw['file_name'] ??
-                  (Platform.isMacOS
-                      ? 'AgentCommand-macOS.dmg'
-                      : 'AgentCommand-Windows-x64.zip'))
-              .toString(),
+          fileName: (raw['file_name'] ?? defaultFile).toString(),
           sizeBytes: (raw['size_bytes'] as num?)?.toInt() ?? 0,
           sha256Hex: (raw['sha256'] ?? '').toString().trim().toLowerCase(),
           notes: (raw['notes'] ?? '').toString().trim(),
-          downloadPath: (raw['download_path'] ??
-                  (Platform.isMacOS
-                      ? '/v1/updates/download/macos'
-                      : '/v1/updates/download/windows'))
-              .toString(),
+          downloadPath: (raw['download_path'] ?? defaultDlPath).toString(),
           hubRootUrl: hubRoot,
           uploadedAt: (raw['uploaded_at'] ?? '').toString(),
         );
@@ -312,6 +315,8 @@ class DesktopUpdateService extends ChangeNotifier {
         await _launchMacOsUpdater(pkgFile, tempDir);
       } else if (Platform.isWindows) {
         await _launchWindowsUpdater(pkgFile, tempDir);
+      } else if (Platform.isLinux) {
+        await _launchLinuxUpdater(pkgFile, tempDir);
       } else {
         throw Exception('Chưa hỗ trợ tự cài đặt trên hệ điều hành này.');
       }
@@ -331,7 +336,26 @@ class DesktopUpdateService extends ChangeNotifier {
     }
   }
 
-  Future<void> _launchMacOsUpdater(File dmgFile, Directory tempDir) async {
+  Future<void> _launchMacOsUpdater(File pkgOrDmgFile, Directory tempDir) async {
+    final lowerName = pkgOrDmgFile.path.toLowerCase();
+    if (lowerName.endsWith('.pkg')) {
+      // Launch native macOS Installer wizard cleanly after current process exits
+      final scriptFile = File('${tempDir.path}/apply_pkg_update.sh');
+      final curPid = pid;
+      final script = '''#!/bin/sh
+CUR_PID=$curPid
+while kill -0 "\$CUR_PID" 2>/dev/null; do
+  sleep 0.3
+done
+xattr -dr com.apple.quarantine "${pkgOrDmgFile.path}" 2>/dev/null || true
+open "${pkgOrDmgFile.path}"
+''';
+      await scriptFile.writeAsString(script);
+      await Process.run('chmod', ['+x', scriptFile.path]);
+      await Process.start('/bin/sh', [scriptFile.path], mode: ProcessStartMode.detached);
+      return;
+    }
+
     final resolvedExe = Platform.resolvedExecutable;
     String targetApp = '/Applications/Agent Command.app';
     final appMarker = '.app/Contents/MacOS/';
@@ -350,7 +374,7 @@ while kill -0 "\$CUR_PID" 2>/dev/null; do
   sleep 0.3
 done
 mkdir -p "$mountPoint"
-hdiutil attach "${dmgFile.path}" -mountpoint "$mountPoint" -nobrowse -readonly -quiet
+hdiutil attach "${pkgOrDmgFile.path}" -mountpoint "$mountPoint" -nobrowse -readonly -quiet
 SRC_APP="\$(find "$mountPoint" -maxdepth 1 -name '*.app' | head -n 1)"
 if [ -d "\$SRC_APP" ]; then
   rm -rf "$targetApp"
@@ -371,13 +395,46 @@ rm -rf "${tempDir.path}" 2>/dev/null || true
     );
   }
 
-  Future<void> _launchWindowsUpdater(File zipFile, Directory tempDir) async {
+  Future<void> _launchWindowsUpdater(File pkgFile, Directory tempDir) async {
+    final lowerName = pkgFile.path.toLowerCase();
+    final psFile = File('${tempDir.path}\\apply_update.ps1');
+    final curPid = pid;
+
+    if (lowerName.endsWith('.exe')) {
+      // Native Inno Setup silent self-upgrade (zero UAC prompt with PrivilegesRequired=lowest)
+      final escapedExe = pkgFile.path.replaceAll("'", "''");
+      final escapedTmp = tempDir.path.replaceAll("'", "''");
+      final script = '''
+\$ErrorActionPreference = 'Stop'
+\$curPid = $curPid
+for (\$i = 0; \$i -lt 40; \$i++) {
+  if (-not (Get-Process -Id \$curPid -ErrorAction SilentlyContinue)) { break }
+  Start-Sleep -Milliseconds 300
+}
+\$p = Start-Process -FilePath '$escapedExe' -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/CLOSEAPPLICATIONS','/RESTARTAPPLICATIONS' -Wait -PassThru
+Remove-Item -Path '$escapedTmp' -Recurse -Force -ErrorAction SilentlyContinue
+''';
+      await psFile.writeAsString(script);
+      await Process.start(
+        'powershell.exe',
+        [
+          '-NoProfile',
+          '-ExecutionPolicy',
+          'Bypass',
+          '-WindowStyle',
+          'Hidden',
+          '-File',
+          psFile.path,
+        ],
+        mode: ProcessStartMode.detached,
+      );
+      return;
+    }
+
     final exeFile = File(Platform.resolvedExecutable);
     final installDir = exeFile.parent.path;
     final exeName = exeFile.uri.pathSegments.last;
     final extractDir = '${tempDir.path}\\extracted';
-    final psFile = File('${tempDir.path}\\apply_update.ps1');
-    final curPid = pid;
 
     final script = '''
 \$ErrorActionPreference = 'Stop'
@@ -386,7 +443,7 @@ for (\$i = 0; \$i -lt 40; \$i++) {
   if (-not (Get-Process -Id \$curPid -ErrorAction SilentlyContinue)) { break }
   Start-Sleep -Milliseconds 300
 }
-Expand-Archive -Path '${zipFile.path.replaceAll("'", "''")}' -DestinationPath '${extractDir.replaceAll("'", "''")}' -Force
+Expand-Archive -Path '${pkgFile.path.replaceAll("'", "''")}' -DestinationPath '${extractDir.replaceAll("'", "''")}' -Force
 \$srcExe = Get-ChildItem -Path '${extractDir.replaceAll("'", "''")}' -Filter '*.exe' -Recurse | Select-Object -First 1
 if (\$srcExe) {
   \$srcDir = \$srcExe.DirectoryName
@@ -409,6 +466,29 @@ Remove-Item -Path '${tempDir.path.replaceAll("'", "''")}' -Recurse -Force -Error
       ],
       mode: ProcessStartMode.detached,
     );
+  }
+
+  Future<void> _launchLinuxUpdater(File debFile, Directory tempDir) async {
+    final scriptFile = File('${tempDir.path}/apply_linux_update.sh');
+    final curPid = pid;
+    final script = '''#!/bin/sh
+CUR_PID=$curPid
+while kill -0 "\$CUR_PID" 2>/dev/null; do
+  sleep 0.3
+done
+if command -v pkexec >/dev/null 2>&1; then
+  pkexec apt-get install -y "${debFile.path}" || pkexec dpkg -i "${debFile.path}"
+elif command -v xdg-open >/dev/null 2>&1; then
+  xdg-open "${debFile.path}"
+fi
+if command -v agent-command-desktop >/dev/null 2>&1; then
+  nohup agent-command-desktop >/dev/null 2>&1 &
+fi
+rm -rf "${tempDir.path}" 2>/dev/null || true
+''';
+    await scriptFile.writeAsString(script);
+    await Process.run('chmod', ['+x', scriptFile.path]);
+    await Process.start('/bin/sh', [scriptFile.path], mode: ProcessStartMode.detached);
   }
 
   @override

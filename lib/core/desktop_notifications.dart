@@ -70,7 +70,18 @@ class DesktopNotificationService {
       unawaited(_showMacNotification(title: title, body: body, subtitle: subtitle));
     } else if (Platform.isWindows) {
       unawaited(_showWindowsNotification(title: title, body: body));
+    } else if (Platform.isLinux) {
+      unawaited(_showLinuxNotification(title: title, body: body));
     }
+  }
+
+  Future<void> _showLinuxNotification({
+    required String title,
+    required String body,
+  }) async {
+    try {
+      await Process.run('notify-send', [title, body]);
+    } catch (_) {}
   }
 
   Future<void> _showMacNotification({

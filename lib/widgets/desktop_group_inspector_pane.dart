@@ -292,21 +292,31 @@ class DesktopGroupInspectorPane extends StatelessWidget {
                                                     ),
                                                   )
                                                 : Icon(
-                                                    t.status == 'completed'
+                                                    (t.status == 'done' ||
+                                                            t.status ==
+                                                                'completed')
                                                         ? CupertinoIcons
                                                             .checkmark_circle_fill
-                                                        : (t.status == 'error'
+                                                        : ((t.status ==
+                                                                    'failed' ||
+                                                                t.status ==
+                                                                    'error')
                                                             ? CupertinoIcons
                                                                 .xmark_circle_fill
                                                             : CupertinoIcons
                                                                 .clock),
                                                     size: 13,
-                                                    color: t.status ==
-                                                            'completed'
+                                                    color: (t.status ==
+                                                                'done' ||
+                                                            t.status ==
+                                                                'completed')
                                                         ? T3Colors.greenOf(
                                                             context,
                                                           )
-                                                        : (t.status == 'error'
+                                                        : ((t.status ==
+                                                                    'failed' ||
+                                                                t.status ==
+                                                                    'error')
                                                             ? T3Colors.redOf(
                                                                 context,
                                                               )
@@ -346,6 +356,26 @@ class DesktopGroupInspectorPane extends StatelessWidget {
                                                       color: T3Colors
                                                           .inkSecondary(
                                                         context,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                if (t.resultPreview.isNotEmpty)
+                                                  Padding(
+                                                    padding:
+                                                        const EdgeInsets.only(
+                                                      top: 2,
+                                                    ),
+                                                    child: Text(
+                                                      t.resultPreview,
+                                                      maxLines: 2,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                      style: TextStyle(
+                                                        fontSize: 10.5,
+                                                        fontStyle:
+                                                            FontStyle.italic,
+                                                        color: T3Colors
+                                                            .inkMuted(context),
                                                       ),
                                                     ),
                                                   ),

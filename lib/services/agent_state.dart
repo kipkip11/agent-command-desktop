@@ -573,8 +573,12 @@ class AgentState extends ChangeNotifier {
         if (discovered != null) {
           final targetUrl = discovered.preferredUrl;
           final hostName = discovered.hostName ??
-              (Platform.isWindows ? 'Windows PC' : 'Mac');
-          final osLabel = Platform.isWindows ? 'Windows' : 'macOS';
+              (Platform.isWindows
+                  ? 'Windows PC'
+                  : (Platform.isLinux ? 'Ubuntu / Linux' : 'Mac'));
+          final osLabel = Platform.isWindows
+              ? 'Windows'
+              : (Platform.isLinux ? 'Ubuntu/Linux' : 'macOS');
           if (_hosts.length == 1 && _hosts.first.id == 'host_default') {
             _hosts = [
               AgentHostProfile(
@@ -1004,7 +1008,9 @@ class AgentState extends ChangeNotifier {
     final targetUrl =
         preferLoopback ? discovered.localUrl : discovered.preferredUrl;
     final hostName = discovered.hostName ??
-        (Platform.isWindows ? 'Windows PC (Local)' : 'Mac (Local)');
+        (Platform.isWindows
+            ? 'Windows PC (Local)'
+            : (Platform.isLinux ? 'Ubuntu / Linux (Local)' : 'Mac (Local)'));
     await saveCredentials(
       url: targetUrl,
       token: discovered.token,
@@ -2783,6 +2789,7 @@ class AgentState extends ChangeNotifier {
     if (Platform.isIOS) return 'ios';
     if (Platform.isMacOS) return 'macos';
     if (Platform.isWindows) return 'windows';
+    if (Platform.isLinux) return 'linux';
     return Platform.operatingSystem;
   }
 

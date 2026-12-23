@@ -80,7 +80,60 @@ hdiutil create -volname "Agent Command" \
   -ov -format UDZO \
   "$DMG_PATH"
 
-rm -rf "$STAGE_DIR"
+echo "==> Packaging Native macOS Setup (.pkg)..."
+PKG_STAGE="$DIST_DIR/pkg_stage"
+PKG_SCRIPTS="$DIST_DIR/pkg_scripts"
+PKG_PATH="$DIST_DIR/AgentCommand-macOS.pkg"
+PKG_VER="$(grep '^version:' "$ROOT_DIR/pubspec.yaml" | head -n1 | awk '{print $2}' | cut -d+ -f1)"
+PKG_VER="${PKG_VER:-1.8.0}"
+
+rm -rf "$PKG_STAGE" "$PKG_SCRIPTS" "$PKG_PATH"
+mkdir -p "$PKG_STAGE/Applications" "$PKG_SCRIPTS"
+cp -R "$STAGE_DIR/Agent Command.app" "$PKG_STAGE/Applications/Agent Command.app"
+
+cat > "$PKG_SCRIPTS/postinstall" <<'POSTEOF'
+#!/bin/sh
+xattr -cr "/Applications/Agent Command.app" 2>/dev/null || true
+codesign --force --deep --sign - "/Applications/Agent Command.app" 2>/dev/null || true
+exit 0
+POSTEOF
+chmod 755 "$PKG_SCRIPTS/postinstall"
+
+COMPONENT_PKG="$DIST_DIR/agent-command-desktop-component.pkg"
+rm -f "$COMPONENT_PKG"
+pkgbuild \
+  --root "$PKG_STAGE" \
+  --scripts "$PKG_SCRIPTS" \
+  --identifier "com.hoangquoc.agentcommand.desktop" \
+  --version "$PKG_VER" \
+  --install-location "/" \
+  "$COMPONENT_PKG"
+
+cat > "$PKG_SCRIPTS/distribution.xml" <<DISTEOF
+<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="1">
+  <title>Agent Command Desktop v${PKG_VER}</title>
+  <options customize="never" require-scripts="false" hostArchitectures="arm64,x86_64"/>
+  <choices-outline>
+    <line choice="default">
+      <line choice="com.hoangquoc.agentcommand.desktop"/>
+    </line>
+  </choices-outline>
+  <choice id="default"/>
+  <choice id="com.hoangquoc.agentcommand.desktop" visible="false">
+    <pkg-ref id="com.hoangquoc.agentcommand.desktop"/>
+  </choice>
+  <pkg-ref id="com.hoangquoc.agentcommand.desktop" version="${PKG_VER}" onConclusion="none">agent-command-desktop-component.pkg</pkg-ref>
+</installer-gui-script>
+DISTEOF
+
+productbuild \
+  --distribution "$PKG_SCRIPTS/distribution.xml" \
+  --package-path "$DIST_DIR" \
+  "$PKG_PATH"
+
+rm -rf "$STAGE_DIR" "$PKG_STAGE" "$PKG_SCRIPTS" "$COMPONENT_PKG"
 echo "==> Done!"
 echo "    App: $APP_PATH"
 echo "    DMG: $DMG_PATH"
+echo "    PKG: $PKG_PATH"

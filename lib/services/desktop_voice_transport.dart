@@ -286,6 +286,8 @@ Add-Type -AssemblyName System.Speech
           'powershell',
           ['-NoProfile', '-WindowStyle', 'Hidden', '-Command', ps],
         );
+      } else if (Platform.isLinux) {
+        proc = await Process.start('spd-say', [cleaned]);
       } else {
         _eventsController.add(const <String, dynamic>{
           'type': 'tts',
@@ -387,6 +389,15 @@ while (\$player.NaturalDuration.HasTimeSpan -and \$player.Position -lt \$player.
           proc = await Process.start(
             'powershell',
             ['-NoProfile', '-WindowStyle', 'Hidden', '-Command', ps],
+          );
+        }
+      } else if (Platform.isLinux) {
+        if (ext == 'wav') {
+          proc = await Process.start('aplay', ['-q', tempFile.path]);
+        } else {
+          proc = await Process.start(
+            'ffplay',
+            ['-nodisp', '-autoexit', '-loglevel', 'quiet', tempFile.path],
           );
         }
       } else {
