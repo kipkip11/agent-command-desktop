@@ -293,7 +293,10 @@ class AgentGatewayClient {
   }
 
   Future<AntigravityLoginFlow> startAntigravityLogin(String profileId) async {
-    final data = await _postJson('/v1/antigravity/profiles/$profileId/login/start');
+    final data = await _postJson(
+      '/v1/antigravity/profiles/$profileId/login/start',
+      timeout: const Duration(seconds: 45),
+    );
     return AntigravityLoginFlow.fromJson(data);
   }
 
@@ -306,6 +309,7 @@ class AgentGatewayClient {
     final data = await _postJson(
       '/v1/antigravity/profiles/$profileId/login/complete',
       body: {'flow_id': flowId, 'code': code.trim()},
+      timeout: const Duration(seconds: 65),
     );
     final eng = data['engine'] is Map<String, dynamic>
         ? AgentEngineStatus.fromJson(data['engine'] as Map<String, dynamic>)
@@ -683,6 +687,7 @@ class AgentGatewayClient {
     String path, {
     Map<String, String>? query,
     Map<String, dynamic>? body,
+    Duration timeout = const Duration(seconds: 30),
   }) async {
     try {
       final resp = await _http
@@ -691,7 +696,7 @@ class AgentGatewayClient {
             headers: _headers(jsonBody: body != null),
             body: body == null ? null : jsonEncode(body),
           )
-          .timeout(const Duration(seconds: 30));
+          .timeout(timeout);
       return _decodeResponse(resp);
     } on SocketException catch (e) {
       throw AgentGatewayException(_formatSocketError(e));
@@ -743,15 +748,15 @@ class AgentGatewayClient {
   String _formatSocketError(SocketException e) {
     final isLoopback = _baseUrl.contains('127.0.0.1') || _baseUrl.contains('localhost');
     if (isLoopback) {
-      return 'Không thể dùng địa chỉ 127.0.0.1/localhost trên iPhone. Hãy đổi sang https://agent.hoangquoc.click trong Cài đặt.';
+      return 'Gateway cục bộ ($baseUrl) chưa chạy. Hãy khởi động Bộ cài 1-Click hoặc đổi sang https://agent.hoangquoc.click trong Cài đặt.';
     }
-    return 'Không kết nối được tới $_baseUrl (${e.message}). Kiểm tra mạng hoặc Mac Gateway.';
+    return 'Không kết nối được tới $_baseUrl (${e.message}). Kiểm tra mạng hoặc Gateway máy đích.';
   }
 
   String _formatClientError(http.ClientException e) {
     final isLoopback = _baseUrl.contains('127.0.0.1') || _baseUrl.contains('localhost');
     if (isLoopback) {
-      return 'Không thể dùng địa chỉ 127.0.0.1/localhost trên iPhone. Hãy đổi sang https://agent.hoangquoc.click trong Cài đặt.';
+      return 'Gateway cục bộ ($baseUrl) chưa chạy. Hãy khởi động Bộ cài 1-Click hoặc đổi sang https://agent.hoangquoc.click trong Cài đặt.';
     }
     return 'Lỗi kết nối tới $_baseUrl: ${e.message}';
   }

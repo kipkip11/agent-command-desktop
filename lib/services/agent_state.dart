@@ -1227,6 +1227,7 @@ class AgentState extends ChangeNotifier {
       }
 
       _mergeRemoteSessions(remoteSessions);
+      _ensureSelectedEngineAvailable();
       _selectedWorkspace ??= _workspaces.where((w) => w.hasGit).firstOrNull ??
           _workspaces.firstOrNull;
       _isConnected = true;
@@ -1245,8 +1246,13 @@ class AgentState extends ChangeNotifier {
       }
 
       if (_activeSession == null && _sessions.isNotEmpty) {
-        final candidate = workingShelfSessions.firstOrNull ?? _sessions.first;
-        unawaited(openSession(candidate));
+        final candidate = workingShelfSessions
+                .where((s) => isEngineAvailable(s.engine))
+                .firstOrNull ??
+            _sessions.where((s) => isEngineAvailable(s.engine)).firstOrNull;
+        if (candidate != null) {
+          unawaited(openSession(candidate));
+        }
       }
     } catch (e) {
       _isConnected = false;
@@ -1800,6 +1806,33 @@ class AgentState extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
+  bool isEngineAvailable(AgentEngineId id) {
+    if (_engines.isEmpty) return true;
+    final match = _engines.where((e) => e.id == id).firstOrNull;
+    return match?.available ?? false;
+  }
+
+  AgentEngineId? _pickBestAvailableEngine() {
+    for (final pref in const [
+      AgentEngineId.antigravity,
+      AgentEngineId.harness,
+      AgentEngineId.hermes,
+    ]) {
+      if (isEngineAvailable(pref)) return pref;
+    }
+    return null;
+  }
+
+  void _ensureSelectedEngineAvailable() {
+    if (_engines.isEmpty) return;
+    if (isEngineAvailable(_selectedEngine)) return;
+    final fallback = _pickBestAvailableEngine();
+    if (fallback != null) {
+      _selectedEngine = fallback;
+      _selectedModelId = null;
+    }
+  }
+
   Future<void> sendPrompt(String rawText) async {
     final text = rawText.trim();
     if (text.isEmpty && _pendingAttachments.isEmpty) return;
@@ -1815,7 +1848,23 @@ class AgentState extends ChangeNotifier {
       }
     }
 
-    if (_activeSession == null || _activeSession!.engine != _selectedEngine) {
+    // Never send prompts to an offline engine (e.g. Hermes offline on Windows PCs):
+    // automatically switch to an online engine such as Antigravity ACP.
+    if (_engines.isNotEmpty && !isEngineAvailable(_selectedEngine)) {
+      final fallback = _pickBestAvailableEngine();
+      if (fallback == null) {
+        _activeErrorMessage =
+            'Máy ${activeHost?.name ?? ''} chưa có AI Engine nào sẵn sàng (Antigravity / Hermes / Harness đều đang offline).';
+        if (!_disposed) notifyListeners();
+        return;
+      }
+      _selectedEngine = fallback;
+      _selectedModelId = null;
+    }
+
+    if (_activeSession == null ||
+        _activeSession!.engine != _selectedEngine ||
+        (_engines.isNotEmpty && !isEngineAvailable(_activeSession!.engine))) {
       await startNewSession(engine: _selectedEngine);
     }
     final session = _activeSession;

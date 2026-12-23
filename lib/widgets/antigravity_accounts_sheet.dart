@@ -266,7 +266,7 @@ class _AntigravityAccountsSheetBodyState
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          'Mỗi tài khoản lưu tách biệt, không ảnh hưởng Antigravity IDE.',
+                          'Máy đích: ${st.activeHost?.name ?? st.baseUrl} · Mỗi tài khoản lưu tách biệt, không ảnh hưởng Antigravity IDE.',
                           style: TextStyle(
                             fontSize: 12.5,
                             color: T3Colors.inkSecondary(context),
@@ -323,11 +323,27 @@ class _AntigravityAccountsSheetBodyState
                 _buildRemoteLoginCard(context, accent, onAccent),
               ],
               const SizedBox(height: 14),
-              if (profiles.isEmpty)
+              if (!st.supportsAntigravityProfiles && profiles.isEmpty)
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: T3Colors.amberOf(context).withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Text(
+                    'Máy "${st.activeHost?.name ?? st.baseUrl}" đang chạy Gateway phiên bản cũ, chưa hỗ trợ đa tài khoản ACP. Hãy cập nhật Bộ cài 1-Click mới nhất từ update.hoangquoc.click.',
+                    style: TextStyle(
+                      fontSize: 13,
+                      height: 1.4,
+                      color: T3Colors.ink(context),
+                    ),
+                  ),
+                )
+              else if (profiles.isEmpty)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 16),
                   child: Text(
-                    'Máy chủ chưa hỗ trợ đa tài khoản ACP (cần Gateway v1.6.0 trở lên).',
+                    'Chưa có tài khoản Antigravity nào được cấu hình trên máy này.',
                     style: TextStyle(
                       fontSize: 13.5,
                       color: T3Colors.inkSecondary(context),
@@ -340,9 +356,9 @@ class _AntigravityAccountsSheetBodyState
                   _buildProfileTile(context, profiles[i], busy),
                 ],
               const SizedBox(height: 14),
-              if (_showCreateForm)
+              if (_showCreateForm && st.supportsAntigravityProfiles)
                 _buildCreateFormCard(context, accent, onAccent, busy)
-              else if (_activeFlow == null)
+              else if (_activeFlow == null && st.supportsAntigravityProfiles)
                 FilledButton.icon(
                   style: FilledButton.styleFrom(
                     backgroundColor: accent,
