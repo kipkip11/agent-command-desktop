@@ -39,6 +39,12 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 [Files]
 Source: "{#BuildDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
+[InstallDelete]
+Type: files; Name: "{autodesktop}\Agent Command.lnk"
+Type: files; Name: "{userdesktop}\Agent Command.lnk"
+Type: filesandordirs; Name: "{userprograms}\Agent Command"
+Type: filesandordirs; Name: "{commonprograms}\Agent Command"
+
 [Icons]
 Name: "{group}\HQ AI Studio"; Filename: "{app}\agent_command_desktop.exe"
 Name: "{group}\Uninstall HQ AI Studio"; Filename: "{uninstallexe}"
@@ -47,3 +53,22 @@ Name: "{autodesktop}\HQ AI Studio"; Filename: "{app}\agent_command_desktop.exe";
 [Run]
 Filename: "{app}\agent_command_desktop.exe"; Description: "Mo HQ AI Studio ngay bay gio"; Flags: nowait postinstall skipifsilent
 Filename: "{app}\agent_command_desktop.exe"; Flags: nowait skipifnotsilent
+
+[Code]
+function InitializeSetup(): Boolean;
+var
+  ResultCode: Integer;
+begin
+  Result := True;
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM agent_command_desktop.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Sleep(400);
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  ResultCode: Integer;
+begin
+  Result := '';
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM agent_command_desktop.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Sleep(400);
+end;

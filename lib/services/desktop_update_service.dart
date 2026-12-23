@@ -10,7 +10,7 @@ import 'agent_gateway_client.dart';
 import 'agent_state.dart';
 
 /// Current compiled Desktop release version (kept in sync with pubspec.yaml).
-const String kDesktopAppVersion = '1.9.0';
+const String kDesktopAppVersion = '1.9.1';
 
 class DesktopUpdateInfo {
   const DesktopUpdateInfo({
@@ -397,40 +397,58 @@ rm -rf "${tempDir.path}" 2>/dev/null || true
 
   Future<void> _launchWindowsUpdater(File pkgFile, Directory tempDir) async {
     final lowerName = pkgFile.path.toLowerCase();
-    final psFile = File('${tempDir.path}\\apply_update.ps1');
     final curPid = pid;
 
     if (lowerName.endsWith('.exe')) {
-      // Native Inno Setup silent self-upgrade (zero UAC prompt with PrivilegesRequired=lowest)
-      final escapedExe = pkgFile.path.replaceAll("'", "''");
-      final escapedTmp = tempDir.path.replaceAll("'", "''");
-      final script = '''
-\$ErrorActionPreference = 'Stop'
-\$curPid = $curPid
-for (\$i = 0; \$i -lt 40; \$i++) {
-  if (-not (Get-Process -Id \$curPid -ErrorAction SilentlyContinue)) { break }
-  Start-Sleep -Milliseconds 300
-}
-\$p = Start-Process -FilePath '$escapedExe' -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/CLOSEAPPLICATIONS','/RESTARTAPPLICATIONS' -Wait -PassThru
-Remove-Item -Path '$escapedTmp' -Recurse -Force -ErrorAction SilentlyContinue
+      // Launch via native Windows GUI host (wscript.exe) rather than detached powershell.exe
+      // (which exits silently on Windows when spawned with DETACHED_PROCESS + null stdio handles).
+      // Uses /SILENT (shows compact progress bar, zero prompts) + /FORCECLOSEAPPLICATIONS + log.
+      final vbsFile = File('${tempDir.path}\\apply_update.vbs');
+      final logPath = '${Directory.systemTemp.path}\\hq_ai_studio_update.log';
+      final exePath = pkgFile.path.replaceAll('"', '""');
+      final tmpPath = tempDir.path.replaceAll('"', '""');
+      final escLog = logPath.replaceAll('"', '""');
+      final vbs = '''
+Option Explicit
+Dim sh, fso, rc, cmd
+Set sh = CreateObject("WScript.Shell")
+Set fso = CreateObject("Scripting.FileSystemObject")
+
+' Wait briefly for current app PID $curPid to exit cleanly
+WScript.Sleep 1200
+
+' Ensure no lingering desktop instance blocks Inno Setup file replacement
+On Error Resume Next
+sh.Run "taskkill /F /IM agent_command_desktop.exe", 0, True
+WScript.Sleep 400
+
+' Run Inno Setup with compact progress bar (/SILENT), zero prompts, auto-relaunch on finish
+cmd = Chr(34) & "$exePath" & Chr(34) & " /SILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /FORCECLOSEAPPLICATIONS /LOG=" & Chr(34) & "$escLog" & Chr(34)
+rc = sh.Run(cmd, 1, True)
+
+' If silent install failed for any reason, open interactive installer so user is never left hanging
+If Err.Number <> 0 Or rc <> 0 Then
+  Err.Clear
+  sh.Run Chr(34) & "$exePath" & Chr(34), 1, True
+End If
+
+WScript.Sleep 500
+If fso.FolderExists("$tmpPath") Then
+  fso.DeleteFolder "$tmpPath", True
+End If
 ''';
-      await psFile.writeAsString(script);
+      await vbsFile.writeAsString(vbs);
+      final sysRoot = Platform.environment['SystemRoot'] ?? r'C:\Windows';
+      final wscriptExe = '$sysRoot\\System32\\wscript.exe';
       await Process.start(
-        'powershell.exe',
-        [
-          '-NoProfile',
-          '-ExecutionPolicy',
-          'Bypass',
-          '-WindowStyle',
-          'Hidden',
-          '-File',
-          psFile.path,
-        ],
+        File(wscriptExe).existsSync() ? wscriptExe : 'wscript.exe',
+        ['//B', '//Nologo', vbsFile.path],
         mode: ProcessStartMode.detached,
       );
       return;
     }
 
+    final psFile = File('${tempDir.path}\\apply_update.ps1');
     final exeFile = File(Platform.resolvedExecutable);
     final installDir = exeFile.parent.path;
     final exeName = exeFile.uri.pathSegments.last;
@@ -453,17 +471,14 @@ if (\$srcExe) {
 Remove-Item -Path '${tempDir.path.replaceAll("'", "''")}' -Recurse -Force -ErrorAction SilentlyContinue
 ''';
     await psFile.writeAsString(script);
+    final vbsZip = File('${tempDir.path}\\run_zip_update.vbs');
+    final escPs = psFile.path.replaceAll('"', '""');
+    await vbsZip.writeAsString(
+      'CreateObject("WScript.Shell").Run "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""$escPs""", 0, False\r\n',
+    );
     await Process.start(
-      'powershell.exe',
-      [
-        '-NoProfile',
-        '-ExecutionPolicy',
-        'Bypass',
-        '-WindowStyle',
-        'Hidden',
-        '-File',
-        psFile.path,
-      ],
+      'wscript.exe',
+      ['//B', '//Nologo', vbsZip.path],
       mode: ProcessStartMode.detached,
     );
   }
