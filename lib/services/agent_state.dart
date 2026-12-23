@@ -103,6 +103,8 @@ class AgentState extends ChangeNotifier {
   bool _isUploadingAttachments = false;
 
   AgentEngineId _selectedEngine = AgentEngineId.antigravity;
+  bool _userPinnedEngine = false;
+  DateTime? _lastUserEnginePickAt;
   AgentEngineId? _threadEngineFilter;
   String _selectedHermesProfile = 'default';
   AgentWorkspaceInfo? _selectedWorkspace;
@@ -422,6 +424,8 @@ class AgentState extends ChangeNotifier {
     final switchingFromSession =
         _activeSession != null && _activeSession!.engine != engine;
     _selectedEngine = engine;
+    _userPinnedEngine = true;
+    _lastUserEnginePickAt = DateTime.now();
     _selectedModelId = null;
     if (switchingFromSession) {
       _stopRunPolling();
@@ -1233,7 +1237,9 @@ class AgentState extends ChangeNotifier {
       }
 
       _mergeRemoteSessions(remoteSessions);
-      _ensureSelectedEngineAvailable();
+      if (!_userPinnedEngine) {
+        _ensureSelectedEngineAvailable();
+      }
       _selectedWorkspace ??= _workspaces.where((w) => w.hasGit).firstOrNull ??
           _workspaces.firstOrNull;
       _isConnected = true;
@@ -1251,7 +1257,7 @@ class AgentState extends ChangeNotifier {
         });
       }
 
-      if (_activeSession == null && _sessions.isNotEmpty) {
+      if (_activeSession == null && !_userPinnedEngine && _sessions.isNotEmpty) {
         final candidate = workingShelfSessions
                 .where((s) => isEngineAvailable(s.engine))
                 .firstOrNull ??
@@ -1716,6 +1722,7 @@ class AgentState extends ChangeNotifier {
 
     _activeSession = session;
     _selectedEngine = session.engine;
+    _userPinnedEngine = false;
     if (session.profile != null && session.profile!.isNotEmpty) {
       _selectedHermesProfile = session.profile!;
     }
@@ -1917,9 +1924,18 @@ class AgentState extends ChangeNotifier {
       }
     }
 
-    // Never send prompts to an offline engine (e.g. Hermes offline on Windows PCs):
-    // automatically switch to an online engine such as Antigravity ACP.
+    // Respect the user's explicit engine choice! Never silently jump back to Antigravity
+    // when the user selected Hermes or DeepSeek Harness — surface a clear actionable error instead.
     if (_engines.isNotEmpty && !isEngineAvailable(_selectedEngine)) {
+      if (_userPinnedEngine) {
+        final st = _engines.where((e) => e.id == _selectedEngine).firstOrNull;
+        final reason = (st?.details ?? '').trim();
+        _activeErrorMessage =
+            '${_selectedEngine.displayName} hiện chưa sẵn sàng trên máy ${activeHost?.name ?? 'này'}'
+            '${reason.isNotEmpty ? ' ($reason)' : ''}. Hãy bấm "Kết nối lại" trong mục chọn Engine hoặc cập nhật HQ Node Link trên máy đích.';
+        if (!_disposed) notifyListeners();
+        return;
+      }
       final fallback = _pickBestAvailableEngine();
       if (fallback == null) {
         _activeErrorMessage =
@@ -2955,7 +2971,12 @@ class AgentState extends ChangeNotifier {
     if (sync.ttsVoiceId != null && sync.ttsVoiceId!.trim().isNotEmpty) {
       _selectedTtsVoiceId = sync.ttsVoiceId!.trim();
     }
-    if (sync.selectedEngine != null && sync.selectedEngine!.trim().isNotEmpty) {
+    final recentlyPicked = _lastUserEnginePickAt != null &&
+        DateTime.now().difference(_lastUserEnginePickAt!) <
+            const Duration(seconds: 6);
+    if (!recentlyPicked &&
+        sync.selectedEngine != null &&
+        sync.selectedEngine!.trim().isNotEmpty) {
       _selectedEngine = AgentEngineId.fromWire(sync.selectedEngine);
     }
     if (sync.hostAliases.isNotEmpty) {

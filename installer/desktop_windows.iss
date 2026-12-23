@@ -10,12 +10,14 @@
 
 [Setup]
 AppId={{4E21C8B9-8F37-47A2-A193-4D6217E81800}
-AppName=Agent Command
+AppName=HQ AI Studio
 AppVersion={#AppVersion}
 AppPublisher=Hoang Quoc
 AppPublisherURL=https://update.hoangquoc.click
-DefaultDirName={localappdata}\Programs\Agent Command
-DefaultGroupName=Agent Command
+SetupIconFile=..\windows\runner\resources\app_icon.ico
+UninstallDisplayIcon={app}\agent_command_desktop.exe
+DefaultDirName={localappdata}\Programs\HQ AI Studio
+DefaultGroupName=HQ AI Studio
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
@@ -38,10 +40,10 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Source: "{#BuildDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{group}\Agent Command"; Filename: "{app}\agent_command_desktop.exe"
-Name: "{group}\Uninstall Agent Command"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\Agent Command"; Filename: "{app}\agent_command_desktop.exe"; Tasks: desktopicon
+Name: "{group}\HQ AI Studio"; Filename: "{app}\agent_command_desktop.exe"
+Name: "{group}\Uninstall HQ AI Studio"; Filename: "{uninstallexe}"
+Name: "{autodesktop}\HQ AI Studio"; Filename: "{app}\agent_command_desktop.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\agent_command_desktop.exe"; Description: "Mo Agent Command ngay bay gio"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\agent_command_desktop.exe"; Description: "Mo HQ AI Studio ngay bay gio"; Flags: nowait postinstall skipifsilent
 Filename: "{app}\agent_command_desktop.exe"; Flags: nowait skipifnotsilent

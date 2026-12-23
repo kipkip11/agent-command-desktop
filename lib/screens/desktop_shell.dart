@@ -247,7 +247,7 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
     return PlatformMenuBar(
       menus: [
         PlatformMenu(
-          label: 'Agent Command',
+          label: 'HQ AI Studio',
           menus: [
             const PlatformProvidedMenuItem(
               type: PlatformProvidedMenuItemType.about,

@@ -122,7 +122,7 @@ class _AgentCommandDesktopAppState extends State<AgentCommandDesktopApp> {
       listenable: _prefs,
       builder: (context, _) {
         return MaterialApp(
-          title: 'Agent Command',
+          title: 'HQ AI Studio',
           debugShowCheckedModeBanner: false,
           themeMode: _prefs.themeMode,
           theme: _buildTheme(Brightness.light),

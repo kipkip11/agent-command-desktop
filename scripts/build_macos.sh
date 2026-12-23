@@ -17,7 +17,7 @@ echo "==> Building Agent Command for macOS (Release)..."
 flutter pub get
 flutter build macos --release
 
-APP_PATH="$ROOT_DIR/build/macos/Build/Products/Release/Agent Command.app"
+APP_PATH="$ROOT_DIR/build/macos/Build/Products/Release/HQ AI Studio.app"
 if [ ! -d "$APP_PATH" ]; then
   APP_PATH="$(find "$ROOT_DIR/build/macos/Build/Products/Release" -maxdepth 1 -name '*.app' | head -n 1)"
 fi
@@ -33,17 +33,17 @@ DMG_PATH="$DIST_DIR/AgentCommand-macOS.dmg"
 
 rm -rf "$STAGE_DIR" "$DMG_PATH"
 mkdir -p "$STAGE_DIR"
-cp -R "$APP_PATH" "$STAGE_DIR/Agent Command.app"
+cp -R "$APP_PATH" "$STAGE_DIR/HQ AI Studio.app"
 ln -s /Applications "$STAGE_DIR/Applications"
 
 echo "==> Cleaning extended attributes & deep-signing app bundle..."
-xattr -cr "$STAGE_DIR/Agent Command.app" || true
+xattr -cr "$STAGE_DIR/HQ AI Studio.app" || true
 if [ -n "${MACOS_DEVELOPER_ID:-}" ]; then
-  codesign --force --deep --options runtime --timestamp --sign "$MACOS_DEVELOPER_ID" "$STAGE_DIR/Agent Command.app"
+  codesign --force --deep --options runtime --timestamp --sign "$MACOS_DEVELOPER_ID" "$STAGE_DIR/HQ AI Studio.app"
 else
-  codesign --force --deep --sign - "$STAGE_DIR/Agent Command.app"
+  codesign --force --deep --sign - "$STAGE_DIR/HQ AI Studio.app"
 fi
-codesign --verify --deep --strict --verbose=2 "$STAGE_DIR/Agent Command.app"
+codesign --verify --deep --strict --verbose=2 "$STAGE_DIR/HQ AI Studio.app"
 
 cat > "$STAGE_DIR/HuongDan-MoApp-macOS.txt" <<'EOF'
 ============================================================
@@ -75,7 +75,7 @@ cat > "$STAGE_DIR/HuongDan-MoApp-macOS.txt" <<'EOF'
 EOF
 
 echo "==> Packaging DMG: $DMG_PATH"
-hdiutil create -volname "Agent Command" \
+hdiutil create -volname "HQ AI Studio" \
   -srcfolder "$STAGE_DIR" \
   -ov -format UDZO \
   "$DMG_PATH"
@@ -85,16 +85,16 @@ PKG_STAGE="$DIST_DIR/pkg_stage"
 PKG_SCRIPTS="$DIST_DIR/pkg_scripts"
 PKG_PATH="$DIST_DIR/AgentCommand-macOS.pkg"
 PKG_VER="$(grep '^version:' "$ROOT_DIR/pubspec.yaml" | head -n1 | awk '{print $2}' | cut -d+ -f1)"
-PKG_VER="${PKG_VER:-1.8.0}"
+PKG_VER="${PKG_VER:-1.9.0}"
 
 rm -rf "$PKG_STAGE" "$PKG_SCRIPTS" "$PKG_PATH"
 mkdir -p "$PKG_STAGE/Applications" "$PKG_SCRIPTS"
-cp -R "$STAGE_DIR/Agent Command.app" "$PKG_STAGE/Applications/Agent Command.app"
+cp -R "$STAGE_DIR/HQ AI Studio.app" "$PKG_STAGE/Applications/HQ AI Studio.app"
 
 cat > "$PKG_SCRIPTS/postinstall" <<'POSTEOF'
 #!/bin/sh
-xattr -cr "/Applications/Agent Command.app" 2>/dev/null || true
-codesign --force --deep --sign - "/Applications/Agent Command.app" 2>/dev/null || true
+xattr -cr "/Applications/HQ AI Studio.app" 2>/dev/null || true
+codesign --force --deep --sign - "/Applications/HQ AI Studio.app" 2>/dev/null || true
 exit 0
 POSTEOF
 chmod 755 "$PKG_SCRIPTS/postinstall"
@@ -112,7 +112,7 @@ pkgbuild \
 cat > "$PKG_SCRIPTS/distribution.xml" <<DISTEOF
 <?xml version="1.0" encoding="utf-8"?>
 <installer-gui-script minSpecVersion="1">
-  <title>Agent Command Desktop v${PKG_VER}</title>
+  <title>HQ AI Studio v${PKG_VER}</title>
   <options customize="never" require-scripts="false" hostArchitectures="arm64,x86_64"/>
   <choices-outline>
     <line choice="default">

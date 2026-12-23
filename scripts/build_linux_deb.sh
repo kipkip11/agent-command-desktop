@@ -23,11 +23,15 @@ PKG_ROOT="$STAGE/pkg"
 OPT_DIR="$PKG_ROOT/opt/agent-command-desktop"
 BIN_DIR="$PKG_ROOT/usr/local/bin"
 APP_DIR="$PKG_ROOT/usr/share/applications"
+ICON_DIR="$PKG_ROOT/usr/share/icons/hicolor/256x256/apps"
 DEBIAN_DIR="$PKG_ROOT/DEBIAN"
 
-mkdir -p "$OPT_DIR" "$BIN_DIR" "$APP_DIR" "$DEBIAN_DIR"
+mkdir -p "$OPT_DIR" "$BIN_DIR" "$APP_DIR" "$ICON_DIR" "$DEBIAN_DIR"
 cp -a "$BUNDLE_DIR/." "$OPT_DIR/"
 chmod 755 "$OPT_DIR/agent_command_desktop"
+if [ -f "$ROOT_DIR/assets/app_icon.png" ]; then
+  cp "$ROOT_DIR/assets/app_icon.png" "$ICON_DIR/hq-ai-studio.png"
+fi
 
 cat > "$BIN_DIR/agent-command-desktop" <<'EOF'
 #!/bin/sh
@@ -37,9 +41,10 @@ chmod 755 "$BIN_DIR/agent-command-desktop"
 
 cat > "$APP_DIR/agent-command-desktop.desktop" <<'EOF'
 [Desktop Entry]
-Name=Agent Command
-Comment=Multi-machine AI Agent Desktop (Antigravity, Hermes, DeepSeek Harness)
+Name=HQ AI Studio
+Comment=Multi-machine AI Agent Studio (Antigravity, Hermes, DeepSeek Harness)
 Exec=/usr/local/bin/agent-command-desktop
+Icon=hq-ai-studio
 Terminal=false
 Type=Application
 Categories=Development;Utility;

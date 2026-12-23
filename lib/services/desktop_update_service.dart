@@ -10,7 +10,7 @@ import 'agent_gateway_client.dart';
 import 'agent_state.dart';
 
 /// Current compiled Desktop release version (kept in sync with pubspec.yaml).
-const String kDesktopAppVersion = '1.8.0';
+const String kDesktopAppVersion = '1.9.0';
 
 class DesktopUpdateInfo {
   const DesktopUpdateInfo({

@@ -175,6 +175,7 @@ class _ModelQuotaSheetBodyState extends State<_ModelQuotaSheetBody> {
                               ? 'Antigravity'
                               : (eng == AgentEngineId.hermes ? 'Hermes' : 'Harness'),
                           selected: activeEngine == eng,
+                          available: st.isEngineAvailable(eng),
                           accent: widget.accent,
                           onTap: () {
                             st.selectEngine(eng);
@@ -335,24 +336,26 @@ class _ModelQuotaSheetBodyState extends State<_ModelQuotaSheetBody> {
                   ),
                 ),
               ),
-              if (engine != AgentEngineId.hermes)
-                TextButton.icon(
-                  style: TextButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                  ),
-                  onPressed: st.isReconnectingEngine
-                      ? null
-                      : () => st.reconnectEngine(engine),
-                  icon: st.isReconnectingEngine
-                      ? const SizedBox(
-                          width: 12,
-                          height: 12,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(CupertinoIcons.arrow_2_circlepath, size: 13),
-                  label: const Text('Reset ACP', style: TextStyle(fontSize: 12)),
+              TextButton.icon(
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
                 ),
+                onPressed: st.isReconnectingEngine
+                    ? null
+                    : () => st.reconnectEngine(engine),
+                icon: st.isReconnectingEngine
+                    ? const SizedBox(
+                        width: 12,
+                        height: 12,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(CupertinoIcons.arrow_2_circlepath, size: 13),
+                label: Text(
+                  engine == AgentEngineId.hermes ? 'Kết nối lại' : 'Reset ACP',
+                  style: const TextStyle(fontSize: 12),
+                ),
+              ),
               IconButton(
                 visualDensity: VisualDensity.compact,
                 tooltip: 'Cập nhật Quota ngay',
@@ -714,17 +717,20 @@ class _EngineSegmentChip extends StatelessWidget {
   const _EngineSegmentChip({
     required this.label,
     required this.selected,
+    required this.available,
     required this.accent,
     required this.onTap,
   });
 
   final String label;
   final bool selected;
+  final bool available;
   final Color accent;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
+    final dotColor = available ? T3Colors.greenOf(context) : T3Colors.inkMuted(context);
     return Material(
       color: selected ? accent.withValues(alpha: 0.16) : T3Colors.elevated(context),
       borderRadius: BorderRadius.circular(11),
@@ -740,13 +746,28 @@ class _EngineSegmentChip extends StatelessWidget {
               color: selected ? accent : T3Colors.border(context),
             ),
           ),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-              color: selected ? accent : T3Colors.ink(context),
-            ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 7,
+                height: 7,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: dotColor,
+                ),
+              ),
+              const SizedBox(width: 5),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  color: selected ? accent : T3Colors.ink(context),
+                ),
+              ),
+            ],
           ),
         ),
       ),
