@@ -292,6 +292,58 @@ class AgentGatewayClient {
     return (eng, activeId, list);
   }
 
+  Future<AntigravityLoginFlow> startNewAntigravityLogin() async {
+    final data = await _postJson(
+      '/v1/antigravity/profiles/login/start',
+      timeout: const Duration(seconds: 45),
+    );
+    return AntigravityLoginFlow.fromJson(data);
+  }
+
+  Future<(AntigravityProfileInfo?, AgentEngineStatus?, String, List<AntigravityProfileInfo>)>
+      completeNewAntigravityLogin({
+    required String flowId,
+    required String code,
+  }) async {
+    final data = await _postJson(
+      '/v1/antigravity/profiles/login/complete',
+      body: {'flow_id': flowId, 'code': code.trim()},
+      timeout: const Duration(seconds: 65),
+    );
+    final prof = data['profile'] is Map<String, dynamic>
+        ? AntigravityProfileInfo.fromJson(data['profile'] as Map<String, dynamic>)
+        : null;
+    final eng = data['engine'] is Map<String, dynamic>
+        ? AgentEngineStatus.fromJson(data['engine'] as Map<String, dynamic>)
+        : null;
+    final activeId = (data['active_profile_id'] ?? prof?.id ?? 'default').toString();
+    final list = ((data['profiles'] as List?) ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(AntigravityProfileInfo.fromJson)
+        .toList();
+    return (prof, eng, activeId, list);
+  }
+
+  Future<(AntigravityProfileInfo?, AgentEngineStatus?, String, List<AntigravityProfileInfo>)>
+      renameAntigravityProfile(String profileId, String name) async {
+    final data = await _patchJson(
+      '/v1/antigravity/profiles/$profileId',
+      body: {'name': name.trim()},
+    );
+    final prof = data['profile'] is Map<String, dynamic>
+        ? AntigravityProfileInfo.fromJson(data['profile'] as Map<String, dynamic>)
+        : null;
+    final eng = data['engine'] is Map<String, dynamic>
+        ? AgentEngineStatus.fromJson(data['engine'] as Map<String, dynamic>)
+        : null;
+    final activeId = (data['active_profile_id'] ?? 'default').toString();
+    final list = ((data['profiles'] as List?) ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(AntigravityProfileInfo.fromJson)
+        .toList();
+    return (prof, eng, activeId, list);
+  }
+
   Future<AntigravityLoginFlow> startAntigravityLogin(String profileId) async {
     final data = await _postJson(
       '/v1/antigravity/profiles/$profileId/login/start',
@@ -720,6 +772,30 @@ class AgentGatewayClient {
             body: body == null ? null : jsonEncode(body),
           )
           .timeout(const Duration(seconds: 20));
+      return _decodeResponse(resp);
+    } on SocketException catch (e) {
+      throw AgentGatewayException(_formatSocketError(e));
+    } on http.ClientException catch (e) {
+      throw AgentGatewayException(_formatClientError(e));
+    } on TimeoutException {
+      throw AgentGatewayException('Yêu cầu tới $_baseUrl bị quá thời gian.');
+    }
+  }
+
+  Future<Map<String, dynamic>> _patchJson(
+    String path, {
+    Map<String, String>? query,
+    Map<String, dynamic>? body,
+    Duration timeout = const Duration(seconds: 20),
+  }) async {
+    try {
+      final resp = await _http
+          .patch(
+            _buildUri(path, query),
+            headers: _headers(jsonBody: body != null),
+            body: body == null ? null : jsonEncode(body),
+          )
+          .timeout(timeout);
       return _decodeResponse(resp);
     } on SocketException catch (e) {
       throw AgentGatewayException(_formatSocketError(e));

@@ -1393,6 +1393,69 @@ class AgentState extends ChangeNotifier {
     }
   }
 
+  Future<AntigravityLoginFlow> startNewAntigravityLogin() async {
+    _activeErrorMessage = null;
+    return _client.startNewAntigravityLogin();
+  }
+
+  Future<AntigravityProfileInfo?> completeNewAntigravityLogin({
+    required String flowId,
+    required String code,
+  }) async {
+    _isManagingAntigravityProfile = true;
+    _activeErrorMessage = null;
+    if (!_disposed) notifyListeners();
+    try {
+      final (prof, eng, activeId, list) = await _client.completeNewAntigravityLogin(
+        flowId: flowId,
+        code: code,
+      );
+      _activeAntigravityProfileId = activeId;
+      _antigravityProfiles = list;
+      _supportsAntigravityProfiles = true;
+      if (eng != null) {
+        _engines = _engines
+            .map((e) => e.id == AgentEngineId.antigravity ? eng : e)
+            .toList();
+      }
+      unawaited(refreshQuota(force: true, engine: AgentEngineId.antigravity));
+      return prof;
+    } catch (e) {
+      _activeErrorMessage = e.toString();
+      rethrow;
+    } finally {
+      _isManagingAntigravityProfile = false;
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  Future<AntigravityProfileInfo?> renameAntigravityProfile(
+    String profileId,
+    String name,
+  ) async {
+    _isManagingAntigravityProfile = true;
+    _activeErrorMessage = null;
+    if (!_disposed) notifyListeners();
+    try {
+      final (prof, eng, activeId, list) =
+          await _client.renameAntigravityProfile(profileId, name);
+      _activeAntigravityProfileId = activeId;
+      _antigravityProfiles = list;
+      if (eng != null) {
+        _engines = _engines
+            .map((e) => e.id == AgentEngineId.antigravity ? eng : e)
+            .toList();
+      }
+      return prof;
+    } catch (e) {
+      _activeErrorMessage = e.toString();
+      rethrow;
+    } finally {
+      _isManagingAntigravityProfile = false;
+      if (!_disposed) notifyListeners();
+    }
+  }
+
   Future<AntigravityLoginFlow> startAntigravityLogin(String profileId) async {
     _activeErrorMessage = null;
     return _client.startAntigravityLogin(profileId);

@@ -48,12 +48,11 @@ class _AntigravityAccountsSheetBody extends StatefulWidget {
 
 class _AntigravityAccountsSheetBodyState
     extends State<_AntigravityAccountsSheetBody> {
-  final TextEditingController _newNameCtrl = TextEditingController();
   final TextEditingController _codeCtrl = TextEditingController();
 
-  bool _showCreateForm = false;
   bool _startingLogin = false;
   bool _completingLogin = false;
+  bool _isStagedNewLogin = false;
   AntigravityLoginFlow? _activeFlow;
   String? _activeFlowProfileName;
   String? _inlineError;
@@ -72,7 +71,6 @@ class _AntigravityAccountsSheetBodyState
     if (danglingFlow != null && danglingFlow.flowId.isNotEmpty) {
       unawaited(widget.state.cancelAntigravityLogin(danglingFlow.flowId));
     }
-    _newNameCtrl.dispose();
     _codeCtrl.dispose();
     super.dispose();
   }
@@ -81,28 +79,33 @@ class _AntigravityAccountsSheetBodyState
     if (mounted) setState(() {});
   }
 
-  Future<void> _createAndStartLogin() async {
-    final name = _newNameCtrl.text.trim();
-    if (name.isEmpty) {
-      setState(() => _inlineError = 'Nhập tên gợi nhớ cho tài khoản mới.');
-      return;
-    }
+  /// Login-first ACP OAuth flow: no upfront name required.
+  /// Profile is only created after Google sign-in succeeds, defaulting name to Google email.
+  Future<void> _startNewAccountLogin() async {
     setState(() {
       _inlineError = null;
       _inlineSuccess = null;
       _startingLogin = true;
     });
     try {
-      final created = await widget.state.createAntigravityProfile(name);
-      if (created == null) {
-        setState(() => _inlineError = 'Không tạo được tài khoản mới.');
-        return;
-      }
-      _newNameCtrl.clear();
-      _showCreateForm = false;
-      await _startLoginForProfile(created);
+      final flow = await widget.state.startNewAntigravityLogin();
+      if (!mounted) return;
+      _codeCtrl.clear();
+      setState(() {
+        _activeFlow = flow;
+        _isStagedNewLogin = true;
+        _activeFlowProfileName = 'tài khoản Google mới';
+      });
+      unawaited(_openGoogleLoginUrl(auto: true));
     } catch (e) {
-      if (mounted) setState(() => _inlineError = e.toString());
+      if (mounted) {
+        final msg = e.toString();
+        setState(() {
+          _inlineError = msg.contains('(404)') || msg.contains('(405)')
+              ? 'Máy "${widget.state.activeHost?.name ?? widget.state.baseUrl}" đang chạy Gateway cũ, cần cập nhật Bộ cài 1-Click v2.3.2 để dùng đăng nhập Google trực tiếp.'
+              : msg;
+        });
+      }
     } finally {
       if (mounted) setState(() => _startingLogin = false);
     }
@@ -120,8 +123,10 @@ class _AntigravityAccountsSheetBodyState
       _codeCtrl.clear();
       setState(() {
         _activeFlow = flow;
+        _isStagedNewLogin = false;
         _activeFlowProfileName = profile.name;
       });
+      unawaited(_openGoogleLoginUrl(auto: true));
     } catch (e) {
       if (mounted) setState(() => _inlineError = e.toString());
     } finally {
@@ -129,12 +134,32 @@ class _AntigravityAccountsSheetBodyState
     }
   }
 
-  Future<void> _openGoogleLoginUrl() async {
+  Future<void> _openGoogleLoginUrl({bool auto = false}) async {
     final urlStr = _activeFlow?.authorizationUrl ?? '';
     final uri = Uri.tryParse(urlStr);
     if (uri == null) return;
-    HapticFeedback.selectionClick();
-    await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!auto) HapticFeedback.selectionClick();
+    try {
+      final launched = await launchUrl(
+        uri,
+        mode: LaunchMode.externalApplication,
+      );
+      if (!launched && mounted) {
+        await Clipboard.setData(ClipboardData(text: urlStr));
+        setState(
+          () => _inlineSuccess =
+              'Trình duyệt không tự mở được — đã tự động chép liên kết Google vào Clipboard để bạn dán lên trình duyệt.',
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        await Clipboard.setData(ClipboardData(text: urlStr));
+        setState(
+          () => _inlineSuccess =
+              'Đã chép liên kết Google vào Clipboard — hãy dán vào trình duyệt để đăng nhập.',
+        );
+      }
+    }
   }
 
   Future<void> _copyGoogleLoginUrl() async {
@@ -143,7 +168,7 @@ class _AntigravityAccountsSheetBodyState
     await Clipboard.setData(ClipboardData(text: urlStr));
     HapticFeedback.selectionClick();
     if (!mounted) return;
-    setState(() => _inlineSuccess = 'Đã chép liên kết đăng nhập Google.');
+    setState(() => _inlineSuccess = 'Đã chép liên kết đăng nhập Google ACP.');
   }
 
   Future<void> _pasteFromClipboard() async {
@@ -170,19 +195,30 @@ class _AntigravityAccountsSheetBodyState
       _inlineSuccess = null;
     });
     try {
-      await widget.state.completeAntigravityLogin(
-        profileId: flow.profileId,
-        flowId: flow.flowId,
-        code: code,
-      );
+      String finalName;
+      if (_isStagedNewLogin || flow.profileId.isEmpty) {
+        final created = await widget.state.completeNewAntigravityLogin(
+          flowId: flow.flowId,
+          code: code,
+        );
+        finalName = created?.name ?? created?.email ?? 'tài khoản mới';
+      } else {
+        await widget.state.completeAntigravityLogin(
+          profileId: flow.profileId,
+          flowId: flow.flowId,
+          code: code,
+        );
+        finalName = _activeFlowProfileName ?? 'tài khoản';
+      }
       if (!mounted) return;
       HapticFeedback.mediumImpact();
-      final profName = _activeFlowProfileName ?? 'tài khoản';
       _codeCtrl.clear();
       setState(() {
         _activeFlow = null;
+        _isStagedNewLogin = false;
         _activeFlowProfileName = null;
-        _inlineSuccess = 'Đã đăng nhập và chuyển ACP sang $profName.';
+        _inlineSuccess =
+            'Đã đăng nhập ACP & kích hoạt "$finalName". Bấm biểu tượng bút chì nếu muốn đặt lại tên gợi nhớ.';
       });
     } catch (e) {
       if (mounted) setState(() => _inlineError = e.toString());
@@ -195,11 +231,59 @@ class _AntigravityAccountsSheetBodyState
     final flow = _activeFlow;
     setState(() {
       _activeFlow = null;
+      _isStagedNewLogin = false;
       _activeFlowProfileName = null;
       _inlineError = null;
     });
     if (flow != null && flow.flowId.isNotEmpty) {
       await widget.state.cancelAntigravityLogin(flow.flowId);
+    }
+  }
+
+  Future<void> _showRenameDialog(AntigravityProfileInfo profile) async {
+    final ctrl = TextEditingController(text: profile.name);
+    final newName = await showDialog<String>(
+      context: context,
+      builder: (dlgCtx) => AlertDialog(
+        title: const Text('Đổi tên tài khoản ACP'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          maxLength: 60,
+          textInputAction: TextInputAction.done,
+          onSubmitted: (v) => Navigator.of(dlgCtx).pop(v),
+          decoration: InputDecoration(
+            labelText: 'Tên hiển thị',
+            hintText: profile.email ?? 'Nhập tên gợi nhớ…',
+            helperText: 'Để trống để quay về mặc định theo địa chỉ email.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dlgCtx).pop(null),
+            child: const Text('Hủy'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dlgCtx).pop(ctrl.text),
+            child: const Text('Lưu tên'),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (newName == null || !mounted) return;
+    try {
+      final updated =
+          await widget.state.renameAntigravityProfile(profile.id, newName);
+      if (mounted) {
+        setState(() {
+          _inlineError = null;
+          _inlineSuccess =
+              'Đã đổi tên thành "${updated?.name ?? newName.trim()}".';
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => _inlineError = e.toString());
     }
   }
 
@@ -356,9 +440,7 @@ class _AntigravityAccountsSheetBodyState
                   _buildProfileTile(context, profiles[i], busy),
                 ],
               const SizedBox(height: 14),
-              if (_showCreateForm && st.supportsAntigravityProfiles)
-                _buildCreateFormCard(context, accent, onAccent, busy)
-              else if (_activeFlow == null && st.supportsAntigravityProfiles)
+              if (_activeFlow == null && st.supportsAntigravityProfiles)
                 FilledButton.icon(
                   style: FilledButton.styleFrom(
                     backgroundColor: accent,
@@ -368,16 +450,22 @@ class _AntigravityAccountsSheetBodyState
                       borderRadius: BorderRadius.circular(14),
                     ),
                   ),
-                  onPressed: busy
-                      ? null
-                      : () => setState(() {
-                            _showCreateForm = true;
-                            _inlineError = null;
-                          }),
-                  icon: const Icon(CupertinoIcons.person_add, size: 18),
-                  label: const Text(
-                    'Thêm tài khoản Antigravity ACP',
-                    style: TextStyle(fontWeight: FontWeight.w600),
+                  onPressed: busy ? null : _startNewAccountLogin,
+                  icon: _startingLogin
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Icon(CupertinoIcons.person_add, size: 18),
+                  label: Text(
+                    _startingLogin
+                        ? 'Đang tạo liên kết Google ACP…'
+                        : 'Thêm tài khoản Antigravity ACP (Google)',
+                    style: const TextStyle(fontWeight: FontWeight.w600),
                   ),
                 ),
             ],
@@ -475,8 +563,19 @@ class _AntigravityAccountsSheetBodyState
           children: [
             if (!p.isDefault)
               IconButton(
+                tooltip: 'Đổi tên ${p.name}',
+                constraints: const BoxConstraints(minWidth: 40, minHeight: 44),
+                icon: Icon(
+                  CupertinoIcons.pencil,
+                  size: 16,
+                  color: T3Colors.inkSecondary(context),
+                ),
+                onPressed: busy ? null : () => _showRenameDialog(p),
+              ),
+            if (!p.isDefault)
+              IconButton(
                 tooltip: p.signedIn ? 'Đăng nhập lại ${p.name}' : 'Đăng nhập Google cho ${p.name}',
-                constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+                constraints: const BoxConstraints(minWidth: 40, minHeight: 44),
                 icon: Icon(
                   CupertinoIcons.link,
                   size: 17,
@@ -487,7 +586,7 @@ class _AntigravityAccountsSheetBodyState
             if (!p.isDefault && p.signedIn)
               IconButton(
                 tooltip: 'Đăng xuất ${p.name}',
-                constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+                constraints: const BoxConstraints(minWidth: 40, minHeight: 44),
                 icon: Icon(
                   CupertinoIcons.square_arrow_right,
                   size: 17,
@@ -507,7 +606,7 @@ class _AntigravityAccountsSheetBodyState
             if (!p.isDefault)
               IconButton(
                 tooltip: 'Xóa ${p.name}',
-                constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+                constraints: const BoxConstraints(minWidth: 40, minHeight: 44),
                 icon: Icon(
                   CupertinoIcons.trash,
                   size: 17,
@@ -537,97 +636,14 @@ class _AntigravityAccountsSheetBodyState
     );
   }
 
-  Widget _buildCreateFormCard(
-    BuildContext context,
-    Color accent,
-    Color onAccent,
-    bool busy,
-  ) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: T3Colors.elevated(context),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: T3Colors.border(context)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            'Thêm tài khoản Antigravity mới',
-            style: TextStyle(
-              fontSize: 14.5,
-              fontWeight: FontWeight.w700,
-              color: T3Colors.ink(context),
-            ),
-          ),
-          const SizedBox(height: 10),
-          TextField(
-            controller: _newNameCtrl,
-            autofocus: true,
-            maxLength: 40,
-            textCapitalization: TextCapitalization.sentences,
-            textInputAction: TextInputAction.done,
-            onSubmitted: (_) => _createAndStartLogin(),
-            decoration: InputDecoration(
-              labelText: 'Tên gợi nhớ',
-              hintText: 'Ví dụ: Nick Phụ 1, Tài khoản Công ty…',
-              filled: true,
-              fillColor: T3Colors.surface(context),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: BorderSide.none,
-              ),
-            ),
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              TextButton(
-                onPressed: busy
-                    ? null
-                    : () => setState(() {
-                          _showCreateForm = false;
-                          _newNameCtrl.clear();
-                        }),
-                child: const Text('Hủy'),
-              ),
-              const Spacer(),
-              FilledButton.icon(
-                style: FilledButton.styleFrom(
-                  backgroundColor: accent,
-                  foregroundColor: onAccent,
-                  minimumSize: const Size(44, 44),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-                onPressed: busy ? null : _createAndStartLogin,
-                icon: _startingLogin
-                    ? const SizedBox(
-                        width: 14,
-                        height: 14,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
-                      )
-                    : const Icon(CupertinoIcons.globe, size: 16),
-                label: Text(_startingLogin ? 'Đang tạo link…' : 'Tạo & Đăng nhập Google'),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
   Widget _buildRemoteLoginCard(
     BuildContext context,
     Color accent,
     Color onAccent,
   ) {
-    final name = _activeFlowProfileName ?? 'tài khoản mới';
+    final titleText = _isStagedNewLogin
+        ? 'Đăng nhập Google cho Antigravity ACP'
+        : 'Đăng nhập lại "${_activeFlowProfileName ?? 'tài khoản'}"';
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -644,7 +660,7 @@ class _AntigravityAccountsSheetBodyState
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'Đăng nhập Google cho "$name"',
+                  titleText,
                   style: TextStyle(
                     fontSize: 14.5,
                     fontWeight: FontWeight.w700,
@@ -660,7 +676,7 @@ class _AntigravityAccountsSheetBodyState
           ),
           const SizedBox(height: 6),
           Text(
-            'Bước 1: Mở trang Google để chọn tài khoản Antigravity, sau đó sao chép mã xác nhận (hoặc URL trang đích).',
+            'Bước 1: Đăng nhập Google trên trình duyệt (tên tài khoản sẽ tự đặt theo email sau khi hoàn tất), sau đó sao chép mã xác nhận hoặc nguyên URL trang đích.',
             style: TextStyle(
               fontSize: 12.5,
               height: 1.4,
