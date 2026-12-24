@@ -151,5 +151,16 @@ HOST_DISPLAY_NAME="Mac mini Pro"
       expect(find.text('Mở Nhóm AI đa máy'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
+
+    test('kDesktopAppVersion matches pubspec.yaml version (prevents update loops)', () {
+      final pubspec = File('pubspec.yaml').readAsStringSync();
+      final match = RegExp(r'^version:\s*([0-9]+\.[0-9]+\.[0-9]+)', multiLine: true)
+          .firstMatch(pubspec);
+      expect(match, isNotNull);
+      final pubVer = match!.group(1)!;
+      expect(kDesktopAppVersion, equals(pubVer));
+      expect(DesktopUpdateService.isNewerVersion(pubVer, kDesktopAppVersion), isFalse);
+      expect(DesktopUpdateService.isNewerVersion('9.9.9', kDesktopAppVersion), isTrue);
+    });
   });
 }

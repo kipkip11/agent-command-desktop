@@ -350,7 +350,7 @@ class _HostsSettingsViewState extends State<HostsSettingsView> {
                         return _SectionCard(
                           title: 'Phiên bản & Cập nhật tự động',
                           subtitle:
-                              'Đang chạy Agent Command Desktop v$kDesktopAppVersion (${isMac ? "macOS" : "Windows"})${upd.latestGatewayVersion != null ? " · Gateway mới nhất: v${upd.latestGatewayVersion}" : ""}',
+                              'Đang chạy HQ AI Studio v${upd.currentVersion} (${isMac ? "macOS" : (Platform.isLinux ? "Ubuntu/Linux" : "Windows")})${upd.latestGatewayVersion != null ? " · Gateway mới nhất: v${upd.latestGatewayVersion}" : ""}',
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [

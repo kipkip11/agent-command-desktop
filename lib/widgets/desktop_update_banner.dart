@@ -61,7 +61,7 @@ class DesktopUpdateBanner extends StatelessWidget {
                           ),
                         ),
                         Text(
-                          'Hiện tại: v$kDesktopAppVersion · ${info.sizeLabel}',
+                          'Hiện tại: v${updateService.currentVersion} · ${info.sizeLabel}',
                           style: TextStyle(
                             fontSize: 11,
                             color: T3Colors.inkSecondary(context),

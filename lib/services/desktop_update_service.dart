@@ -5,12 +5,13 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:package_info_plus/package_info_plus.dart';
 
 import 'agent_gateway_client.dart';
 import 'agent_state.dart';
 
-/// Current compiled Desktop release version (kept in sync with pubspec.yaml).
-const String kDesktopAppVersion = '2.0.0';
+/// Current compiled Desktop release version (enforced by unit test to match pubspec.yaml).
+const String kDesktopAppVersion = '2.3.1';
 
 class DesktopUpdateInfo {
   const DesktopUpdateInfo({
@@ -60,6 +61,8 @@ class DesktopUpdateService extends ChangeNotifier {
   String? _errorMessage;
   DesktopUpdateInfo? _availableUpdate;
   String? _latestGatewayVersion;
+  String _resolvedVersion = kDesktopAppVersion;
+  bool _packageInfoLoaded = false;
 
   bool get isChecking => _checking;
   bool get isDownloading => _downloading;
@@ -72,6 +75,22 @@ class DesktopUpdateService extends ChangeNotifier {
   String? get errorMessage => _errorMessage;
   DesktopUpdateInfo? get availableUpdate => _availableUpdate;
   String? get latestGatewayVersion => _latestGatewayVersion;
+  String get currentVersion =>
+      _resolvedVersion.isNotEmpty ? _resolvedVersion : kDesktopAppVersion;
+
+  Future<void> _ensurePackageInfo() async {
+    if (_packageInfoLoaded) return;
+    _packageInfoLoaded = true;
+    try {
+      final info = await PackageInfo.fromPlatform();
+      final v = info.version.trim();
+      if (v.isNotEmpty && parseSemver(v).any((n) => n > 0)) {
+        _resolvedVersion = v;
+      }
+    } catch (_) {
+      // Tests or headless environments without platform channels fall back to kDesktopAppVersion
+    }
+  }
 
   void start() {
     _initialTimer?.cancel();
@@ -133,6 +152,8 @@ class DesktopUpdateService extends ChangeNotifier {
 
   Future<bool> checkForUpdates({bool silent = false, bool force = false}) async {
     if (_checking || _disposed) return false;
+    await _ensurePackageInfo();
+    final localVer = currentVersion;
     final hubRoot = _resolveHubRoot();
     final token = _state.token.trim();
     if (hubRoot.isEmpty || token.isEmpty) {
@@ -189,14 +210,14 @@ class DesktopUpdateService extends ChangeNotifier {
       final raw = data[platformKey];
       if (raw is! Map || raw['available'] != true) {
         if (!silent) {
-          _statusMessage = 'Bạn đang dùng phiên bản mới nhất (v$kDesktopAppVersion).';
+          _statusMessage = 'Bạn đang dùng phiên bản mới nhất (v$localVer).';
         }
         _availableUpdate = null;
         return false;
       }
 
       final remoteVer = (raw['version'] ?? '').toString().trim();
-      if (remoteVer.isNotEmpty && isNewerVersion(remoteVer, kDesktopAppVersion)) {
+      if (remoteVer.isNotEmpty && isNewerVersion(remoteVer, localVer)) {
         final prevVer = _availableUpdate?.version;
         final defaultFile = Platform.isMacOS
             ? 'AgentCommand-macOS.pkg'
@@ -226,7 +247,7 @@ class DesktopUpdateService extends ChangeNotifier {
       } else {
         _availableUpdate = null;
         if (!silent) {
-          _statusMessage = 'Bạn đang dùng phiên bản mới nhất (v$kDesktopAppVersion).';
+          _statusMessage = 'Bạn đang dùng phiên bản mới nhất (v$localVer).';
         }
         return false;
       }

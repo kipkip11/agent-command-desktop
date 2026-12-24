@@ -93,8 +93,19 @@ cp -R "$STAGE_DIR/HQ AI Studio.app" "$PKG_STAGE/Applications/HQ AI Studio.app"
 
 cat > "$PKG_SCRIPTS/postinstall" <<'POSTEOF'
 #!/bin/sh
+# Remove legacy app bundle name so Dock/Spotlight never launches stale v2.0.0 copy
+if [ -d "/Applications/Agent Command.app" ]; then
+  rm -rf "/Applications/Agent Command.app" 2>/dev/null || true
+fi
 xattr -cr "/Applications/HQ AI Studio.app" 2>/dev/null || true
 codesign --force --deep --sign - "/Applications/HQ AI Studio.app" 2>/dev/null || true
+CONSOLE_USER="$(stat -f "%Su" /dev/console 2>/dev/null || true)"
+if [ -n "$CONSOLE_USER" ] && [ "$CONSOLE_USER" != "root" ] && [ "$CONSOLE_USER" != "loginwindow" ]; then
+  USER_UID="$(id -u "$CONSOLE_USER" 2>/dev/null || true)"
+  if [ -n "$USER_UID" ]; then
+    launchctl asuser "$USER_UID" sudo -u "$CONSOLE_USER" open "/Applications/HQ AI Studio.app" >/dev/null 2>&1 || true
+  fi
+fi
 exit 0
 POSTEOF
 chmod 755 "$PKG_SCRIPTS/postinstall"
