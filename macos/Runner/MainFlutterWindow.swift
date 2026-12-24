@@ -8,7 +8,7 @@ class MainFlutterWindow: NSWindow {
 
     let defaultSize = NSSize(width: 1360, height: 860)
     self.minSize = NSSize(width: 900, height: 620)
-    self.title = "Agent Command"
+    self.title = "HQ AI Studio"
     // Seamless macOS Sequoia chrome: integrate sidebar & toolbar cleanly under traffic lights
     self.titleVisibility = .hidden
     self.titlebarAppearsTransparent = true
@@ -30,6 +30,46 @@ class MainFlutterWindow: NSWindow {
     AgentVoicePlugin.register(
       with: flutterViewController.registrar(forPlugin: "AgentVoicePlugin")
     )
+
+    let clipChannel = FlutterMethodChannel(
+      name: "hq.clipboard/image",
+      binaryMessenger: flutterViewController.engine.binaryMessenger
+    )
+    clipChannel.setMethodCallHandler { call, result in
+      if call.method == "readImage" {
+        let pb = NSPasteboard.general
+        // 1. Check copied image files from Finder first
+        if let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] {
+          let exts: Set<String> = ["png", "jpg", "jpeg", "webp", "gif", "heic", "bmp"]
+          let paths = urls.filter { exts.contains($0.pathExtension.lowercased()) }.map { $0.path }
+          if !paths.isEmpty {
+            result(["files": paths])
+            return
+          }
+        }
+        // 2. Check raw clipboard image (Screenshots, Chrome/Safari Copy Image, Preview)
+        if let pngData = pb.data(forType: .png) {
+          result(["bytes": FlutterStandardTypedData(bytes: pngData)])
+          return
+        }
+        if let tiffData = pb.data(forType: .tiff),
+           let rep = NSBitmapImageRep(data: tiffData),
+           let pngData = rep.representation(using: .png, properties: [:]) {
+          result(["bytes": FlutterStandardTypedData(bytes: pngData)])
+          return
+        }
+        if let img = NSImage(pasteboard: pb),
+           let tiff = img.tiffRepresentation,
+           let rep = NSBitmapImageRep(data: tiff),
+           let pngData = rep.representation(using: .png, properties: [:]) {
+          result(["bytes": FlutterStandardTypedData(bytes: pngData)])
+          return
+        }
+        result(nil)
+      } else {
+        result(FlutterMethodNotImplemented)
+      }
+    }
 
     super.awakeFromNib()
   }
