@@ -3565,6 +3565,31 @@ class AgentState extends ChangeNotifier {
     return _client.fetchHqAgentProviderModels(payload);
   }
 
+  Future<Map<String, dynamic>> fetchHqAgentExtensions() =>
+      _client.fetchHqAgentExtensions();
+  Future<Map<String, dynamic>> readHqAgentSkill(String slug) =>
+      _client.readHqAgentSkill(slug);
+  Future<Map<String, dynamic>> saveHqAgentSkill(Map<String, dynamic> payload) =>
+      _client.saveHqAgentSkill(payload);
+  Future<Map<String, dynamic>> deleteHqAgentSkill(String slug) =>
+      _client.deleteHqAgentSkill(slug);
+  Future<Map<String, dynamic>> saveHqAgentSoul(String content) =>
+      _client.saveHqAgentSoul(content);
+  Future<Map<String, dynamic>> upsertHqAgentMemory(String key, String value) =>
+      _client.upsertHqAgentMemory(key, value);
+  Future<Map<String, dynamic>> deleteHqAgentMemory(String key) =>
+      _client.deleteHqAgentMemory(key);
+  Future<Map<String, dynamic>> saveHqAgentPlugin(Map<String, dynamic> payload) =>
+      _client.saveHqAgentPlugin(payload);
+  Future<Map<String, dynamic>> deleteHqAgentPlugin(String pluginId) =>
+      _client.deleteHqAgentPlugin(pluginId);
+  Future<Map<String, dynamic>> saveHqAgentSchedule(
+    Map<String, dynamic> payload,
+  ) =>
+      _client.saveHqAgentSchedule(payload);
+  Future<Map<String, dynamic>> deleteHqAgentSchedule(String jobId) =>
+      _client.deleteHqAgentSchedule(jobId);
+
   Future<void> syncOnResume() async {
     if (_disposed || !_isConnected || _token.isEmpty) return;
     final now = DateTime.now();

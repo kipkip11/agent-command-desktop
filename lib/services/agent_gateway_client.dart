@@ -1391,6 +1391,59 @@ class AgentGatewayClient {
     );
   }
 
+  Future<Map<String, dynamic>> fetchHqAgentExtensions() async {
+    return _getJson('/v1/hq-agent/extensions');
+  }
+
+  Future<Map<String, dynamic>> readHqAgentSkill(String slug) async {
+    return _getJson('/v1/hq-agent/skills/${Uri.encodeComponent(slug)}');
+  }
+
+  Future<Map<String, dynamic>> saveHqAgentSkill(
+    Map<String, dynamic> payload,
+  ) async {
+    return _postJson('/v1/hq-agent/skills', body: payload);
+  }
+
+  Future<Map<String, dynamic>> deleteHqAgentSkill(String slug) async {
+    return _deleteJson('/v1/hq-agent/skills/${Uri.encodeComponent(slug)}');
+  }
+
+  Future<Map<String, dynamic>> saveHqAgentSoul(String content) async {
+    return _putJson('/v1/hq-agent/soul', body: {'content': content});
+  }
+
+  Future<Map<String, dynamic>> upsertHqAgentMemory(
+    String key,
+    String value,
+  ) async {
+    return _postJson('/v1/hq-agent/memory', body: {'key': key, 'value': value});
+  }
+
+  Future<Map<String, dynamic>> deleteHqAgentMemory(String key) async {
+    return _deleteJson('/v1/hq-agent/memory/${Uri.encodeComponent(key)}');
+  }
+
+  Future<Map<String, dynamic>> saveHqAgentPlugin(
+    Map<String, dynamic> payload,
+  ) async {
+    return _postJson('/v1/hq-agent/plugins', body: payload);
+  }
+
+  Future<Map<String, dynamic>> deleteHqAgentPlugin(String pluginId) async {
+    return _deleteJson('/v1/hq-agent/plugins/${Uri.encodeComponent(pluginId)}');
+  }
+
+  Future<Map<String, dynamic>> saveHqAgentSchedule(
+    Map<String, dynamic> payload,
+  ) async {
+    return _postJson('/v1/hq-agent/schedules', body: payload);
+  }
+
+  Future<Map<String, dynamic>> deleteHqAgentSchedule(String jobId) async {
+    return _deleteJson('/v1/hq-agent/schedules/${Uri.encodeComponent(jobId)}');
+  }
+
   void dispose() {
     _http.close();
   }

@@ -34,7 +34,7 @@ class _HqAgentConfigSheetState extends State<_HqAgentConfigSheet> {
   bool _importing = false;
   String? _error;
   String? _statusBanner;
-  int _tab = 0; // 0 = Providers & Custom API, 1 = Agent & MCP
+  int _tab = 0; // 0 = Custom API, 1 = Skills & Self-Learning, 2 = Plugins, MCP & Cron
 
   String _activeProviderId = '';
   String _activeModel = '';
@@ -46,7 +46,17 @@ class _HqAgentConfigSheetState extends State<_HqAgentConfigSheet> {
   List<Map<String, dynamic>> _mcpServers = [];
   List<Map<String, dynamic>> _presets = [];
 
+  // v2.0 Extensions state
+  int _skillsTotal = 0;
+  Map<String, dynamic> _skillsCounts = {};
+  List<Map<String, dynamic>> _skills = [];
+  List<Map<String, dynamic>> _plugins = [];
+  List<Map<String, dynamic>> _memories = [];
+  List<Map<String, dynamic>> _schedules = [];
+  String _skillSearch = '';
+
   final TextEditingController _systemPromptCtrl = TextEditingController();
+  final TextEditingController _soulCtrl = TextEditingController();
   final TextEditingController _maxTurnsCtrl = TextEditingController(text: '40');
   final TextEditingController _temperatureCtrl =
       TextEditingController(text: '0.2');
@@ -62,6 +72,7 @@ class _HqAgentConfigSheetState extends State<_HqAgentConfigSheet> {
   @override
   void dispose() {
     _systemPromptCtrl.dispose();
+    _soulCtrl.dispose();
     _maxTurnsCtrl.dispose();
     _temperatureCtrl.dispose();
     _maxTokensCtrl.dispose();
@@ -74,9 +85,15 @@ class _HqAgentConfigSheetState extends State<_HqAgentConfigSheet> {
       _error = null;
     });
     try {
-      final data = await widget.state.fetchHqAgentConfig();
+      final results = await Future.wait([
+        widget.state.fetchHqAgentConfig(),
+        widget.state.fetchHqAgentExtensions().catchError((_) => <String, dynamic>{}),
+      ]);
       if (!mounted) return;
-      _applyServerConfig(data);
+      _applyServerConfig(results[0]);
+      if (results[1].isNotEmpty) {
+        _applyExtensions(results[1]);
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -117,6 +134,32 @@ class _HqAgentConfigSheetState extends State<_HqAgentConfigSheet> {
           .whereType<Map>()
           .map((m) => Map<String, dynamic>.from(m))
           .toList();
+    });
+  }
+
+  void _applyExtensions(Map<String, dynamic> data) {
+    setState(() {
+      _skillsTotal = (data['skills_total'] as num?)?.toInt() ?? 0;
+      _skillsCounts = (data['skills_counts'] is Map)
+          ? Map<String, dynamic>.from(data['skills_counts'] as Map)
+          : {};
+      _skills = ((data['skills'] as List?) ?? const [])
+          .whereType<Map>()
+          .map((m) => Map<String, dynamic>.from(m))
+          .toList();
+      _plugins = ((data['plugins'] as List?) ?? const [])
+          .whereType<Map>()
+          .map((m) => Map<String, dynamic>.from(m))
+          .toList();
+      _memories = ((data['memories'] as List?) ?? const [])
+          .whereType<Map>()
+          .map((m) => Map<String, dynamic>.from(m))
+          .toList();
+      _schedules = ((data['schedules'] as List?) ?? const [])
+          .whereType<Map>()
+          .map((m) => Map<String, dynamic>.from(m))
+          .toList();
+      _soulCtrl.text = (data['soul_md'] ?? '').toString();
     });
   }
 
@@ -219,52 +262,97 @@ class _HqAgentConfigSheetState extends State<_HqAgentConfigSheet> {
     final argsCtrl = TextEditingController(
       text: ((existing?['args'] as List?) ?? const []).join(' '),
     );
+    final urlCtrl =
+        TextEditingController(text: (existing?['url'] ?? '').toString());
+    final hdrs = (existing?['headers'] as Map?) ?? const {};
+    final headersCtrl = TextEditingController(
+      text: hdrs.entries.map((e) => '${e.key}: ${e.value}').join('\n'),
+    );
+    String transport = (existing?['transport'] ?? 'stdio').toString();
+    if (transport != 'stdio' && transport != 'http') transport = 'stdio';
     bool enabled = existing?['enabled'] != false;
 
     final saved = await showDialog<Map<String, dynamic>>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlgState) => AlertDialog(
-          title: Text(existing == null ? 'Thêm MCP Server (stdio)' : 'Sửa MCP Server'),
+          title: Text(existing == null ? 'Thêm MCP Server (stdio / HTTP)' : 'Sửa MCP Server'),
           content: SizedBox(
-            width: 440,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: nameCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Tên dịch vụ MCP',
-                    hintText: 'VD: Filesystem, GitHub, Fetch...',
-                    border: OutlineInputBorder(),
+            width: 460,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: nameCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Tên dịch vụ MCP',
+                      hintText: 'VD: Filesystem, Stitch, GitHub...',
+                      border: OutlineInputBorder(),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: cmdCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Lệnh chạy (command)',
-                    hintText: 'VD: npx, uvx, python3...',
-                    border: OutlineInputBorder(),
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<String>(
+                    initialValue: transport,
+                    decoration: const InputDecoration(
+                      labelText: 'Giao thức kết nối',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: const [
+                      DropdownMenuItem(value: 'stdio', child: Text('Local stdio (npx / uvx / binary)')),
+                      DropdownMenuItem(value: 'http', child: Text('Remote HTTP / Streamable SSE (URL)')),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setDlgState(() => transport = v);
+                    },
                   ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: argsCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Tham số (args cách nhau bằng dấu cách)',
-                    hintText: 'VD: -y @modelcontextprotocol/server-filesystem .',
-                    border: OutlineInputBorder(),
+                  const SizedBox(height: 10),
+                  if (transport == 'stdio') ...[
+                    TextField(
+                      controller: cmdCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Lệnh chạy (command)',
+                        hintText: 'VD: npx, uvx, python3...',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: argsCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Tham số (args cách nhau bằng dấu cách)',
+                        hintText: 'VD: -y @modelcontextprotocol/server-filesystem .',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                  ] else ...[
+                    TextField(
+                      controller: urlCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'MCP Endpoint URL',
+                        hintText: 'https://stitch.googleapis.com/mcp',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: headersCtrl,
+                      maxLines: 3,
+                      decoration: const InputDecoration(
+                        labelText: 'Headers (mỗi dòng "Key: Value", VD Authorization)',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 8),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Kích hoạt MCP Server này'),
+                    value: enabled,
+                    onChanged: (v) => setDlgState(() => enabled = v),
                   ),
-                ),
-                const SizedBox(height: 8),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Kích hoạt MCP Server này'),
-                  value: enabled,
-                  onChanged: (v) => setDlgState(() => enabled = v),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
           actions: [
@@ -275,19 +363,32 @@ class _HqAgentConfigSheetState extends State<_HqAgentConfigSheet> {
             FilledButton(
               onPressed: () {
                 final name = nameCtrl.text.trim();
-                final cmd = cmdCtrl.text.trim();
-                if (name.isEmpty || cmd.isEmpty) return;
+                if (name.isEmpty) return;
+                if (transport == 'stdio' && cmdCtrl.text.trim().isEmpty) return;
+                if (transport == 'http' && urlCtrl.text.trim().isEmpty) return;
                 final args = argsCtrl.text
                     .trim()
                     .split(RegExp(r'\s+'))
                     .where((s) => s.isNotEmpty)
                     .toList();
+                final parsedHeaders = <String, String>{};
+                for (final raw in headersCtrl.text.split('\n')) {
+                  final idx = raw.indexOf(':');
+                  if (idx > 0) {
+                    final k = raw.substring(0, idx).trim();
+                    final v = raw.substring(idx + 1).trim();
+                    if (k.isNotEmpty) parsedHeaders[k] = v;
+                  }
+                }
                 Navigator.of(ctx).pop({
-                  'id': existing?['id'] ?? name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '-'),
+                  'id': existing?['id'] ??
+                      name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '-'),
                   'name': name,
-                  'transport': 'stdio',
-                  'command': cmd,
+                  'transport': transport,
+                  'command': cmdCtrl.text.trim(),
                   'args': args,
+                  'url': urlCtrl.text.trim(),
+                  'headers': parsedHeaders,
                   'enabled': enabled,
                 });
               },
@@ -300,6 +401,8 @@ class _HqAgentConfigSheetState extends State<_HqAgentConfigSheet> {
     nameCtrl.dispose();
     cmdCtrl.dispose();
     argsCtrl.dispose();
+    urlCtrl.dispose();
+    headersCtrl.dispose();
 
     if (saved == null || !mounted) return;
     setState(() {
@@ -312,13 +415,373 @@ class _HqAgentConfigSheetState extends State<_HqAgentConfigSheet> {
     await _save(successMessage: 'Đã cập nhật MCP Server "${saved['name']}".');
   }
 
+  Future<void> _openCreateSkillDialog() async {
+    final nameCtrl = TextEditingController();
+    final descCtrl = TextEditingController();
+    final bodyCtrl = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Tạo HQ Skill mới (SKILL.md)'),
+        content: SizedBox(
+          width: 480,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: nameCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Tên Skill (slug, VD: deploy-flutter-ota)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: descCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Mô tả ngắn khi nào HQ Agent dùng Skill này',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: bodyCtrl,
+                  maxLines: 8,
+                  decoration: const InputDecoration(
+                    labelText: 'Quy trình / Hướng dẫn chi tiết (Markdown)',
+                    hintText: '# Bước 1...\n# Bước 2...',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Hủy'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Lưu Skill'),
+          ),
+        ],
+      ),
+    );
+    final name = nameCtrl.text.trim();
+    final desc = descCtrl.text.trim();
+    final body = bodyCtrl.text.trim();
+    nameCtrl.dispose();
+    descCtrl.dispose();
+    bodyCtrl.dispose();
+    if (ok != true || name.isEmpty || body.isEmpty || !mounted) return;
+    try {
+      final res = await widget.state.saveHqAgentSkill({
+        'name': name,
+        'description': desc,
+        'content': body,
+      });
+      if (!mounted) return;
+      if (res['extensions'] is Map) {
+        _applyExtensions(Map<String, dynamic>.from(res['extensions'] as Map));
+      }
+      setState(() => _statusBanner = 'Đã lưu HQ Skill "$name".');
+    } catch (e) {
+      if (mounted) setState(() => _error = 'Lỗi tạo Skill: $e');
+    }
+  }
+
+  Future<void> _openCreateMemoryDialog() async {
+    final kCtrl = TextEditingController();
+    final vCtrl = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Thêm Ký ức dài hạn (Memory)'),
+        content: SizedBox(
+          width: 420,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: kCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Khóa (Key, VD: deploy.server_ip)',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: vCtrl,
+                maxLines: 3,
+                decoration: const InputDecoration(
+                  labelText: 'Nội dung cần HQ Agent ghi nhớ',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Hủy'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Lưu'),
+          ),
+        ],
+      ),
+    );
+    final k = kCtrl.text.trim();
+    final v = vCtrl.text.trim();
+    kCtrl.dispose();
+    vCtrl.dispose();
+    if (ok != true || k.isEmpty || !mounted) return;
+    try {
+      final res = await widget.state.upsertHqAgentMemory(k, v);
+      if (mounted && res['extensions'] is Map) {
+        _applyExtensions(Map<String, dynamic>.from(res['extensions'] as Map));
+        setState(() => _statusBanner = 'Đã ghi nhớ "$k".');
+      }
+    } catch (e) {
+      if (mounted) setState(() => _error = 'Lỗi lưu Memory: $e');
+    }
+  }
+
+  Future<void> _openCreatePluginDialog() async {
+    final idCtrl = TextEditingController();
+    final nameCtrl = TextEditingController();
+    final descCtrl = TextEditingController();
+    final toolNameCtrl = TextEditingController(text: 'run');
+    final cmdOrUrlCtrl = TextEditingController();
+    String kind = 'command';
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlgState) => AlertDialog(
+          title: const Text('Tạo HQ Plugin mới'),
+          content: SizedBox(
+            width: 460,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: idCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Plugin ID (VD: system-check)',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: nameCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Tên hiển thị',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: descCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Mô tả chức năng plugin',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<String>(
+                    initialValue: kind,
+                    decoration: const InputDecoration(
+                      labelText: 'Loại công cụ (Tool Kind)',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: const [
+                      DropdownMenuItem(value: 'command', child: Text('Lệnh / Script cục bộ (Shell/Python/Binary)')),
+                      DropdownMenuItem(value: 'http', child: Text('Webhook / HTTP API (GET/POST)')),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setDlgState(() => kind = v);
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: toolNameCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Tên Tool trong Plugin (VD: check_disk)',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: cmdOrUrlCtrl,
+                    decoration: InputDecoration(
+                      labelText: kind == 'command' ? 'Lệnh chạy (command)' : 'Endpoint URL',
+                      hintText: kind == 'command' ? 'VD: python3' : 'https://api.example.com/hook',
+                      border: const OutlineInputBorder(),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Hủy'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Tạo Plugin'),
+            ),
+          ],
+        ),
+      ),
+    );
+    final pid = idCtrl.text.trim();
+    final pname = nameCtrl.text.trim();
+    final pdesc = descCtrl.text.trim();
+    final tname = toolNameCtrl.text.trim();
+    final target = cmdOrUrlCtrl.text.trim();
+    idCtrl.dispose();
+    nameCtrl.dispose();
+    descCtrl.dispose();
+    toolNameCtrl.dispose();
+    cmdOrUrlCtrl.dispose();
+    if (ok != true || pid.isEmpty || target.isEmpty || !mounted) return;
+    try {
+      final toolSpec = kind == 'command'
+          ? {
+              'name': tname.isEmpty ? 'run' : tname,
+              'description': pdesc,
+              'kind': 'command',
+              'command': target,
+              'args': [],
+              'parameters': {'type': 'object', 'properties': {}},
+            }
+          : {
+              'name': tname.isEmpty ? 'call' : tname,
+              'description': pdesc,
+              'kind': 'http',
+              'url': target,
+              'method': 'POST',
+              'parameters': {'type': 'object', 'properties': {}},
+            };
+      final res = await widget.state.saveHqAgentPlugin({
+        'id': pid,
+        'name': pname.isEmpty ? pid : pname,
+        'description': pdesc,
+        'enabled': true,
+        'tools': [toolSpec],
+      });
+      if (mounted && res['extensions'] is Map) {
+        _applyExtensions(Map<String, dynamic>.from(res['extensions'] as Map));
+        setState(() => _statusBanner = 'Đã tạo & kích hoạt HQ Plugin "$pid".');
+      }
+    } catch (e) {
+      if (mounted) setState(() => _error = 'Lỗi tạo Plugin: $e');
+    }
+  }
+
+  Future<void> _openCreateScheduleDialog() async {
+    final nameCtrl = TextEditingController();
+    final promptCtrl = TextEditingController();
+    final intervalCtrl = TextEditingController(text: '3600');
+    bool oneShot = false;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlgState) => AlertDialog(
+          title: const Text('Tạo Lịch chạy tự động (Cron / Timer)'),
+          content: SizedBox(
+            width: 440,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: nameCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Tên tác vụ định kỳ',
+                    hintText: 'VD: Kiểm tra sức khỏe server mỗi giờ',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: promptCtrl,
+                  maxLines: 3,
+                  decoration: const InputDecoration(
+                    labelText: 'Lệnh giao cho HQ Agent tự thực thi',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: intervalCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'Chu kỳ lặp (giây, tối thiểu 60 — VD: 3600 = 1 giờ)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Chỉ chạy 1 lần rồi tự tắt'),
+                  value: oneShot,
+                  onChanged: (v) => setDlgState(() => oneShot = v),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Hủy'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Lưu Lịch'),
+            ),
+          ],
+        ),
+      ),
+    );
+    final name = nameCtrl.text.trim();
+    final prompt = promptCtrl.text.trim();
+    final interval = int.tryParse(intervalCtrl.text.trim()) ?? 3600;
+    nameCtrl.dispose();
+    promptCtrl.dispose();
+    intervalCtrl.dispose();
+    if (ok != true || prompt.isEmpty || !mounted) return;
+    try {
+      final res = await widget.state.saveHqAgentSchedule({
+        'name': name.isEmpty ? 'HQ Task' : name,
+        'prompt': prompt,
+        'interval_secs': interval,
+        'one_shot': oneShot,
+        'enabled': true,
+      });
+      if (mounted && res['extensions'] is Map) {
+        _applyExtensions(Map<String, dynamic>.from(res['extensions'] as Map));
+        setState(() => _statusBanner = 'Đã thêm lịch chạy tự động.');
+      }
+    } catch (e) {
+      if (mounted) setState(() => _error = 'Lỗi tạo lịch chạy: $e');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final bg = T3Colors.surface(context);
     final border = T3Colors.border(context);
 
     return DraggableScrollableSheet(
-      initialChildSize: 0.86,
+      initialChildSize: 0.88,
       minChildSize: 0.55,
       maxChildSize: 0.96,
       expand: false,
@@ -363,7 +826,7 @@ class _HqAgentConfigSheetState extends State<_HqAgentConfigSheet> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Cấu hình HQ Agent (Rust)',
+                            'HQ Agent v2.0 Studio (Rust)',
                             style: TextStyle(
                               fontSize: 17,
                               fontWeight: FontWeight.w800,
@@ -372,7 +835,7 @@ class _HqAgentConfigSheetState extends State<_HqAgentConfigSheet> {
                           ),
                           Text(
                             _binaryInstalled
-                                ? 'Sẵn sàng · Custom API, Tool tự trị & MCP'
+                                ? 'Sẵn sàng · $_skillsTotal skills · ${_plugins.length} plugins · ${_schedules.length} lịch chạy'
                                 : 'Chưa tìm thấy binary hq-agent trên máy đang chọn',
                             style: TextStyle(
                               fontSize: 12,
@@ -403,22 +866,30 @@ class _HqAgentConfigSheetState extends State<_HqAgentConfigSheet> {
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
+                padding: const EdgeInsets.symmetric(horizontal: 14),
                 child: Row(
                   children: [
                     Expanded(
                       child: ChoiceChip(
-                        label: const Center(child: Text('Custom API & Providers')),
+                        label: const Center(child: Text('Custom API', overflow: TextOverflow.ellipsis)),
                         selected: _tab == 0,
                         onSelected: (_) => setState(() => _tab = 0),
                       ),
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 6),
                     Expanded(
                       child: ChoiceChip(
-                        label: const Center(child: Text('Agent & MCP Services')),
+                        label: const Center(child: Text('Skills & Tự học', overflow: TextOverflow.ellipsis)),
                         selected: _tab == 1,
                         onSelected: (_) => setState(() => _tab = 1),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: ChoiceChip(
+                        label: const Center(child: Text('Plugins & Cron', overflow: TextOverflow.ellipsis)),
+                        selected: _tab == 2,
+                        onSelected: (_) => setState(() => _tab = 2),
                       ),
                     ),
                   ],
@@ -474,7 +945,9 @@ class _HqAgentConfigSheetState extends State<_HqAgentConfigSheet> {
                     ? const Center(child: CircularProgressIndicator())
                     : _tab == 0
                         ? _buildProvidersTab(scrollCtrl)
-                        : _buildAgentAndMcpTab(scrollCtrl),
+                        : (_tab == 1
+                            ? _buildSkillsAndLearningTab(scrollCtrl)
+                            : _buildPluginsAndCronTab(scrollCtrl)),
               ),
             ],
           ),
@@ -512,15 +985,6 @@ class _HqAgentConfigSheetState extends State<_HqAgentConfigSheet> {
         ),
         const SizedBox(height: 14),
         for (int i = 0; i < _providers.length; i++) _buildProviderCard(i),
-        if (_providers.isEmpty)
-          Padding(
-            padding: const EdgeInsets.all(24),
-            child: Text(
-              'Chưa có Provider nào. Bấm "Thêm Custom API / Provider" để kết nối OpenAI-compatible, Anthropic, Gemini, DeepSeek, OpenRouter hoặc Ollama.',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: T3Colors.inkSecondary(context)),
-            ),
-          ),
       ],
     );
   }
@@ -641,7 +1105,6 @@ class _HqAgentConfigSheetState extends State<_HqAgentConfigSheet> {
           Wrap(
             spacing: 8,
             runSpacing: 6,
-            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Text(
                 'Model: ${defModel.isEmpty ? "-" : defModel} (${models.length} models)',
@@ -708,87 +1171,276 @@ class _HqAgentConfigSheetState extends State<_HqAgentConfigSheet> {
     );
   }
 
-  Widget _buildAgentAndMcpTab(ScrollController scrollCtrl) {
+  Widget _buildSkillsAndLearningTab(ScrollController scrollCtrl) {
+    final q = _skillSearch.trim().toLowerCase();
+    final visibleSkills = q.isEmpty
+        ? _skills.take(40).toList()
+        : _skills
+            .where((s) =>
+                (s['name'] ?? '').toString().toLowerCase().contains(q) ||
+                (s['description'] ?? '').toString().toLowerCase().contains(q))
+            .take(40)
+            .toList();
+
     return ListView(
       controller: scrollCtrl,
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
+      padding: const EdgeInsets.fromLTRB(16, 6, 16, 28),
       children: [
-        Text(
-          'Hành vi HQ Agent',
-          style: TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w700,
-            color: T3Colors.ink(context),
-          ),
-        ),
-        const SizedBox(height: 8),
-        TextField(
-          controller: _systemPromptCtrl,
-          maxLines: 5,
-          decoration: const InputDecoration(
-            labelText: 'System Prompt',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        const SizedBox(height: 12),
-        Row(
-          children: [
-            Expanded(
-              child: TextField(
-                controller: _maxTurnsCtrl,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'Max Tool Turns',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: TextField(
-                controller: _temperatureCtrl,
-                keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
-                decoration: const InputDecoration(
-                  labelText: 'Temperature',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: TextField(
-                controller: _maxTokensCtrl,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'Max Tokens',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('Tự động đọc AGENTS.md & Skills cục bộ'),
-          subtitle: const Text('Nạp quy tắc workspace và ~/.agents/skills'),
-          value: _loadSkills,
-          onChanged: (v) => setState(() => _loadSkills = v),
-        ),
-        if (_binaryPath.isNotEmpty) ...[
-          const SizedBox(height: 4),
-          Text(
-            'Binary: $_binaryPath',
-            style: TextStyle(fontSize: 11.5, color: T3Colors.inkMuted(context)),
-          ),
-        ],
-        const Divider(height: 28),
+        // SOUL.md Self-Learning Identity
         Row(
           children: [
             Expanded(
               child: Text(
-                'MCP Servers (Dịch vụ mở rộng)',
+                'SOUL.md (Bản sắc & Quy tắc tự học)',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  color: T3Colors.ink(context),
+                ),
+              ),
+            ),
+            FilledButton.tonal(
+              onPressed: () async {
+                try {
+                  final res = await widget.state.saveHqAgentSoul(_soulCtrl.text);
+                  if (mounted && res['extensions'] is Map) {
+                    _applyExtensions(Map<String, dynamic>.from(res['extensions'] as Map));
+                    setState(() => _statusBanner = 'Đã lưu SOUL.md (áp dụng ngay cho mọi phiên mới).');
+                  }
+                } catch (e) {
+                  if (mounted) setState(() => _error = 'Lỗi lưu SOUL.md: $e');
+                }
+              },
+              child: const Text('Lưu SOUL.md'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        TextField(
+          controller: _soulCtrl,
+          maxLines: 4,
+          decoration: const InputDecoration(
+            hintText: 'Nhập phong cách làm việc, quy tắc riêng hoặc bài học HQ Agent cần luôn ghi nhớ…',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        const Divider(height: 26),
+
+        // Long-term SQLite Memory
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Bộ nhớ dài hạn (${_memories.length} mục)',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  color: T3Colors.ink(context),
+                ),
+              ),
+            ),
+            FilledButton.tonalIcon(
+              onPressed: _openCreateMemoryDialog,
+              icon: const Icon(CupertinoIcons.add, size: 15),
+              label: const Text('Thêm Memory'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        if (_memories.isEmpty)
+          Text(
+            'HQ Agent sẽ tự ghi nhớ kiến thức mới vào đây qua công cụ memory_write.',
+            style: TextStyle(fontSize: 12.5, color: T3Colors.inkSecondary(context)),
+          ),
+        for (final mem in _memories.take(15))
+          Card(
+            margin: const EdgeInsets.only(bottom: 6),
+            child: ListTile(
+              dense: true,
+              title: Text((mem['key'] ?? '').toString(), style: const TextStyle(fontWeight: FontWeight.w700)),
+              subtitle: Text((mem['value'] ?? '').toString(), maxLines: 2, overflow: TextOverflow.ellipsis),
+              trailing: IconButton(
+                icon: Icon(CupertinoIcons.trash, size: 17, color: T3Colors.redOf(context)),
+                onPressed: () async {
+                  final res = await widget.state.deleteHqAgentMemory((mem['key'] ?? '').toString());
+                  if (mounted && res['extensions'] is Map) {
+                    _applyExtensions(Map<String, dynamic>.from(res['extensions'] as Map));
+                  }
+                },
+              ),
+            ),
+          ),
+
+        const Divider(height: 26),
+
+        // Unified Skills Catalog
+        Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Kho Skill hợp nhất ($_skillsTotal skills)',
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: T3Colors.ink(context),
+                    ),
+                  ),
+                  Text(
+                    'HQ: ${_skillsCounts['hq'] ?? 0} · Agents: ${_skillsCounts['agents'] ?? 0} · Hermes: ${_skillsCounts['hermes'] ?? 0}',
+                    style: TextStyle(fontSize: 12, color: T3Colors.inkSecondary(context)),
+                  ),
+                ],
+              ),
+            ),
+            FilledButton.icon(
+              onPressed: _openCreateSkillDialog,
+              icon: const Icon(CupertinoIcons.add, size: 15),
+              label: const Text('Tạo Skill'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        CupertinoSearchTextField(
+          placeholder: 'Tìm nhanh trong $_skillsTotal skills…',
+          onChanged: (v) => setState(() => _skillSearch = v),
+        ),
+        const SizedBox(height: 8),
+        for (final sk in visibleSkills)
+          Card(
+            margin: const EdgeInsets.only(bottom: 6),
+            child: ListTile(
+              dense: true,
+              title: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      (sk['name'] ?? sk['slug'] ?? '').toString(),
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: widget.accent.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(99),
+                    ),
+                    child: Text(
+                      (sk['source'] ?? '').toString(),
+                      style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: widget.accent),
+                    ),
+                  ),
+                ],
+              ),
+              subtitle: Text(
+                (sk['description'] ?? '').toString(),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+              trailing: sk['editable'] == true
+                  ? IconButton(
+                      icon: Icon(CupertinoIcons.trash, size: 17, color: T3Colors.redOf(context)),
+                      onPressed: () async {
+                        final res = await widget.state.deleteHqAgentSkill((sk['slug'] ?? '').toString());
+                        if (mounted && res['extensions'] is Map) {
+                          _applyExtensions(Map<String, dynamic>.from(res['extensions'] as Map));
+                        }
+                      },
+                    )
+                  : null,
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildPluginsAndCronTab(ScrollController scrollCtrl) {
+    return ListView(
+      controller: scrollCtrl,
+      padding: const EdgeInsets.fromLTRB(16, 6, 16, 28),
+      children: [
+        // Dynamic Plugins
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'HQ Plugins động (${_plugins.length})',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  color: T3Colors.ink(context),
+                ),
+              ),
+            ),
+            FilledButton.icon(
+              onPressed: _openCreatePluginDialog,
+              icon: const Icon(CupertinoIcons.add, size: 15),
+              label: const Text('Tạo Plugin'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        if (_plugins.isEmpty)
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: T3Colors.sidebar(context),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: T3Colors.border(context)),
+            ),
+            child: Text(
+              'Bạn có thể tạo plugin thủ công tại đây hoặc yêu cầu trực tiếp trong chat: "Tạo plugin kiểm tra..." để HQ Agent tự viết và nạp nóng dùng ngay.',
+              style: TextStyle(fontSize: 12.5, color: T3Colors.inkSecondary(context)),
+            ),
+          ),
+        for (final plug in _plugins)
+          Card(
+            margin: const EdgeInsets.only(bottom: 8),
+            child: ListTile(
+              title: Text((plug['name'] ?? plug['id'] ?? '').toString(), style: const TextStyle(fontWeight: FontWeight.w700)),
+              subtitle: Text(
+                '${plug['description'] ?? ''} · ${((plug['tools'] as List?) ?? const []).length} tools',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Switch(
+                    value: plug['enabled'] != false,
+                    onChanged: (v) async {
+                      final updated = Map<String, dynamic>.from(plug)..['enabled'] = v;
+                      final res = await widget.state.saveHqAgentPlugin(updated);
+                      if (mounted && res['extensions'] is Map) {
+                        _applyExtensions(Map<String, dynamic>.from(res['extensions'] as Map));
+                      }
+                    },
+                  ),
+                  IconButton(
+                    icon: Icon(CupertinoIcons.trash, size: 18, color: T3Colors.redOf(context)),
+                    onPressed: () async {
+                      final res = await widget.state.deleteHqAgentPlugin((plug['id'] ?? '').toString());
+                      if (mounted && res['extensions'] is Map) {
+                        _applyExtensions(Map<String, dynamic>.from(res['extensions'] as Map));
+                      }
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+
+        const Divider(height: 26),
+
+        // MCP Servers (stdio & HTTP/SSE)
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'MCP Servers (stdio & HTTP/SSE)',
                 style: TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w700,
@@ -804,29 +1456,17 @@ class _HqAgentConfigSheetState extends State<_HqAgentConfigSheet> {
           ],
         ),
         const SizedBox(height: 8),
-        if (_mcpServers.isEmpty)
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: T3Colors.sidebar(context),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: T3Colors.border(context)),
-            ),
-            child: Text(
-              'Chưa kết nối MCP Server nào. Bạn có thể thêm bất kỳ MCP stdio server (VD: npx, uvx, python) để HQ Agent sử dụng thêm công cụ bên ngoài.',
-              style: TextStyle(
-                fontSize: 12.5,
-                color: T3Colors.inkSecondary(context),
-              ),
-            ),
-          ),
         for (int i = 0; i < _mcpServers.length; i++)
           Card(
             margin: const EdgeInsets.only(bottom: 8),
             child: ListTile(
-              title: Text((_mcpServers[i]['name'] ?? _mcpServers[i]['id'] ?? '').toString()),
+              title: Text(
+                '${_mcpServers[i]['name'] ?? _mcpServers[i]['id'] ?? ''} (${_mcpServers[i]['transport'] ?? 'stdio'})',
+              ),
               subtitle: Text(
-                '${_mcpServers[i]['command'] ?? ''} ${((_mcpServers[i]['args'] as List?) ?? const []).join(' ')}',
+                (_mcpServers[i]['transport'] == 'http')
+                    ? (_mcpServers[i]['url'] ?? '').toString()
+                    : '${_mcpServers[i]['command'] ?? ''} ${((_mcpServers[i]['args'] as List?) ?? const []).join(' ')}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
@@ -846,11 +1486,7 @@ class _HqAgentConfigSheetState extends State<_HqAgentConfigSheet> {
                         _openMcpEditor(existing: _mcpServers[i], index: i),
                   ),
                   IconButton(
-                    icon: Icon(
-                      CupertinoIcons.trash,
-                      size: 18,
-                      color: T3Colors.redOf(context),
-                    ),
+                    icon: Icon(CupertinoIcons.trash, size: 18, color: T3Colors.redOf(context)),
                     onPressed: () {
                       setState(() => _mcpServers.removeAt(i));
                       _save();
@@ -859,6 +1495,134 @@ class _HqAgentConfigSheetState extends State<_HqAgentConfigSheet> {
                 ],
               ),
             ),
+          ),
+
+        const Divider(height: 26),
+
+        // Background Cron Schedules
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Lịch chạy tự động 24/7 (${_schedules.length})',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  color: T3Colors.ink(context),
+                ),
+              ),
+            ),
+            FilledButton.tonalIcon(
+              onPressed: _openCreateScheduleDialog,
+              icon: const Icon(CupertinoIcons.clock, size: 15),
+              label: const Text('Thêm Lịch'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        for (final job in _schedules)
+          Card(
+            margin: const EdgeInsets.only(bottom: 8),
+            child: ListTile(
+              title: Text((job['name'] ?? job['id'] ?? '').toString(), style: const TextStyle(fontWeight: FontWeight.w700)),
+              subtitle: Text(
+                'Mỗi ${job['interval_secs']}s · ${job['prompt'] ?? ''}\nTrạng thái: ${job['last_status'] ?? 'pending'}',
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+              ),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Switch(
+                    value: job['enabled'] == true,
+                    onChanged: (v) async {
+                      final res = await widget.state.saveHqAgentSchedule({'id': job['id'], 'enabled': v});
+                      if (mounted && res['extensions'] is Map) {
+                        _applyExtensions(Map<String, dynamic>.from(res['extensions'] as Map));
+                      }
+                    },
+                  ),
+                  IconButton(
+                    icon: Icon(CupertinoIcons.trash, size: 18, color: T3Colors.redOf(context)),
+                    onPressed: () async {
+                      final res = await widget.state.deleteHqAgentSchedule((job['id'] ?? '').toString());
+                      if (mounted && res['extensions'] is Map) {
+                        _applyExtensions(Map<String, dynamic>.from(res['extensions'] as Map));
+                      }
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+
+        const Divider(height: 26),
+
+        // Agent Behavior
+        Text(
+          'Hành vi lõi HQ Agent',
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w700,
+            color: T3Colors.ink(context),
+          ),
+        ),
+        const SizedBox(height: 8),
+        TextField(
+          controller: _systemPromptCtrl,
+          maxLines: 4,
+          decoration: const InputDecoration(
+            labelText: 'System Prompt',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _maxTurnsCtrl,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Max Turns',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: TextField(
+                controller: _temperatureCtrl,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(
+                  labelText: 'Temp',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: TextField(
+                controller: _maxTokensCtrl,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Max Tokens',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ),
+          ],
+        ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Tự động nạp AGENTS.md & 480+ Skills cục bộ'),
+          value: _loadSkills,
+          onChanged: (v) => setState(() => _loadSkills = v),
+        ),
+        if (_binaryPath.isNotEmpty)
+          Text(
+            'Binary: $_binaryPath',
+            style: TextStyle(fontSize: 11.5, color: T3Colors.inkMuted(context)),
           ),
       ],
     );
@@ -1107,20 +1871,16 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
                 ),
               ),
               const SizedBox(height: 10),
-              Row(
-                children: [
-                  FilledButton.tonalIcon(
-                    onPressed: _testing ? null : _testAndScanModels,
-                    icon: _testing
-                        ? const SizedBox(
-                            width: 14,
-                            height: 14,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(CupertinoIcons.search, size: 15),
-                    label: const Text('Kiểm tra & Quét Model (/models)'),
-                  ),
-                ],
+              FilledButton.tonalIcon(
+                onPressed: _testing ? null : _testAndScanModels,
+                icon: _testing
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(CupertinoIcons.search, size: 15),
+                label: const Text('Kiểm tra & Quét Model (/models)'),
               ),
               if (_testMessage != null) ...[
                 const SizedBox(height: 8),
