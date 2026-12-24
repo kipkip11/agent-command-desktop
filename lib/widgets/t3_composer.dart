@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import '../models/agent_models.dart';
 import '../services/agent_state.dart';
 import '../services/agent_voice_service.dart';
+import '../services/clipboard_image_helper.dart';
 import 'model_quota_sheet.dart';
 import 't3_theme.dart';
 
@@ -192,6 +193,44 @@ class _T3ComposerState extends State<T3Composer> {
     return '$bytes B';
   }
 
+  Future<bool> _pasteImageFromClipboard({bool showEmptyHint = false}) async {
+    final images = await ClipboardImageHelper.readClipboardImages();
+    if (images.isNotEmpty) {
+      for (final img in images) {
+        widget.state.addPendingAttachment(img);
+      }
+      HapticFeedback.lightImpact();
+      return true;
+    }
+    if (showEmptyHint && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Clipboard hiện không có hình ảnh nào.'),
+          duration: Duration(seconds: 2),
+        ),
+      );
+    }
+    return false;
+  }
+
+  Future<void> _handleSmartPaste() async {
+    final pastedImg = await _pasteImageFromClipboard();
+    if (pastedImg) return;
+    // Fallback to normal plain-text paste at the active cursor / selection
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    final pasteText = data?.text;
+    if (pasteText == null || pasteText.isEmpty) return;
+    final val = widget.controller.value;
+    final sel = val.selection;
+    final start = sel.isValid ? sel.start : val.text.length;
+    final end = sel.isValid ? sel.end : val.text.length;
+    final nextText = val.text.replaceRange(start, end, pasteText);
+    widget.controller.value = TextEditingValue(
+      text: nextText,
+      selection: TextSelection.collapsed(offset: start + pasteText.length),
+    );
+  }
+
   Future<void> _showAttachPicker(BuildContext context) async {
     await showDialog<void>(
       context: context,
@@ -199,10 +238,30 @@ class _T3ComposerState extends State<T3Composer> {
         backgroundColor: T3Colors.surface(dialogCtx),
         title: const Text('Đính kèm tệp gửi Agent'),
         content: SizedBox(
-          width: 380,
+          width: 390,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              ListTile(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                leading: Icon(
+                  CupertinoIcons.doc_on_clipboard,
+                  color: T3Colors.accent(dialogCtx),
+                ),
+                title: const Text('Dán ảnh từ Clipboard'),
+                subtitle: Text(
+                  Platform.isMacOS
+                      ? 'Hoặc bấm trực tiếp Cmd+V trong khung chat'
+                      : 'Hoặc bấm trực tiếp Ctrl+V trong khung chat',
+                ),
+                onTap: () async {
+                  Navigator.of(dialogCtx).pop();
+                  await _pasteImageFromClipboard(showEmptyHint: true);
+                },
+              ),
+              const SizedBox(height: 4),
               ListTile(
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(12),
@@ -612,59 +671,95 @@ class _T3ComposerState extends State<T3Composer> {
               _buildVoiceStatusBar(context)
             else if (_voice.errorMessage != null)
               _buildVoiceErrorBanner(context),
-            Focus(
-              onKeyEvent: (_, event) {
-                if (event is! KeyDownEvent) return KeyEventResult.ignored;
-                final isEnter = event.logicalKey == LogicalKeyboardKey.enter ||
-                    event.logicalKey == LogicalKeyboardKey.numpadEnter;
-                if (!isEnter) return KeyEventResult.ignored;
-
-                final pressed = HardwareKeyboard.instance.logicalKeysPressed;
-                final shift = pressed.contains(LogicalKeyboardKey.shiftLeft) ||
-                    pressed.contains(LogicalKeyboardKey.shiftRight);
-                final metaOrCtrl = pressed.contains(LogicalKeyboardKey.metaLeft) ||
-                    pressed.contains(LogicalKeyboardKey.metaRight) ||
-                    pressed.contains(LogicalKeyboardKey.controlLeft) ||
-                    pressed.contains(LogicalKeyboardKey.controlRight);
-
-                if (metaOrCtrl || (widget.sendOnEnter && !shift)) {
-                  _handleSend();
-                  return KeyEventResult.handled;
-                }
-                return KeyEventResult.ignored;
-              },
-              child: TextField(
-                controller: widget.controller,
-                focusNode: widget.focusNode,
-                minLines: 1,
-                maxLines: keyboardOpen ? 4 : 7,
-                keyboardType: TextInputType.multiline,
-                textInputAction: TextInputAction.newline,
-                style: TextStyle(
-                  fontSize: 14,
-                  height: 1.45,
-                  letterSpacing: -0.05,
-                  color: T3Colors.ink(context),
+            Actions(
+              actions: <Type, Action<Intent>>{
+                PasteTextIntent: CallbackAction<PasteTextIntent>(
+                  onInvoke: (_) {
+                    unawaited(_handleSmartPaste());
+                    return null;
+                  },
                 ),
-                decoration: InputDecoration(
-                  isDense: true,
-                  filled: false,
-                  border: InputBorder.none,
-                  enabledBorder: InputBorder.none,
-                  focusedBorder: InputBorder.none,
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-                  hintText: _voice.isListening
-                      ? 'Đang nghe… nói yêu cầu cho Agent'
-                      : (isSteerMode
-                          ? 'Điều hướng Hermes đang chạy…'
-                          : (attachments.isNotEmpty
-                              ? 'Thêm ghi chú hoặc nhấn Enter để gửi tệp…'
-                              : (widget.sendOnEnter
-                                  ? 'Nhắn lệnh cho Agent… (Enter gửi · Shift+Enter xuống dòng)'
-                                  : 'Nhắn lệnh cho Agent… (Cmd/Ctrl+Enter gửi)'))),
-                  hintStyle: TextStyle(
-                    fontSize: 13.5,
-                    color: T3Colors.inkMuted(context),
+              },
+              child: Focus(
+                onKeyEvent: (_, event) {
+                  if (event is! KeyDownEvent) return KeyEventResult.ignored;
+                  final pressed = HardwareKeyboard.instance.logicalKeysPressed;
+                  final metaOrCtrl = pressed.contains(LogicalKeyboardKey.metaLeft) ||
+                      pressed.contains(LogicalKeyboardKey.metaRight) ||
+                      pressed.contains(LogicalKeyboardKey.controlLeft) ||
+                      pressed.contains(LogicalKeyboardKey.controlRight);
+
+                  if (metaOrCtrl && event.logicalKey == LogicalKeyboardKey.keyV) {
+                    unawaited(_handleSmartPaste());
+                    return KeyEventResult.handled;
+                  }
+
+                  final isEnter = event.logicalKey == LogicalKeyboardKey.enter ||
+                      event.logicalKey == LogicalKeyboardKey.numpadEnter;
+                  if (!isEnter) return KeyEventResult.ignored;
+
+                  final shift = pressed.contains(LogicalKeyboardKey.shiftLeft) ||
+                      pressed.contains(LogicalKeyboardKey.shiftRight);
+
+                  if (metaOrCtrl || (widget.sendOnEnter && !shift)) {
+                    _handleSend();
+                    return KeyEventResult.handled;
+                  }
+                  return KeyEventResult.ignored;
+                },
+                child: TextField(
+                  controller: widget.controller,
+                  focusNode: widget.focusNode,
+                  minLines: 1,
+                  maxLines: keyboardOpen ? 4 : 7,
+                  keyboardType: TextInputType.multiline,
+                  textInputAction: TextInputAction.newline,
+                  contextMenuBuilder: (ctx, editableTextState) {
+                    final items = editableTextState.contextMenuButtonItems
+                        .map((item) {
+                      if (item.type == ContextMenuButtonType.paste) {
+                        return ContextMenuButtonItem(
+                          label: item.label ?? 'Dán',
+                          type: ContextMenuButtonType.paste,
+                          onPressed: () {
+                            ContextMenuController.removeAny();
+                            unawaited(_handleSmartPaste());
+                          },
+                        );
+                      }
+                      return item;
+                    }).toList();
+                    return AdaptiveTextSelectionToolbar.buttonItems(
+                      anchors: editableTextState.contextMenuAnchors,
+                      buttonItems: items,
+                    );
+                  },
+                  style: TextStyle(
+                    fontSize: 14,
+                    height: 1.45,
+                    letterSpacing: -0.05,
+                    color: T3Colors.ink(context),
+                  ),
+                  decoration: InputDecoration(
+                    isDense: true,
+                    filled: false,
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                    hintText: _voice.isListening
+                        ? 'Đang nghe… nói yêu cầu cho Agent'
+                        : (isSteerMode
+                            ? 'Điều hướng Hermes đang chạy…'
+                            : (attachments.isNotEmpty
+                                ? 'Thêm ghi chú hoặc nhấn Enter để gửi tệp…'
+                                : (widget.sendOnEnter
+                                    ? 'Nhắn lệnh hoặc dán ảnh (${Platform.isMacOS ? 'Cmd' : 'Ctrl'}+V)…'
+                                    : 'Nhắn lệnh hoặc dán ảnh (${Platform.isMacOS ? 'Cmd' : 'Ctrl'}+V)…'))),
+                    hintStyle: TextStyle(
+                      fontSize: 13.5,
+                      color: T3Colors.inkMuted(context),
+                    ),
                   ),
                 ),
               ),

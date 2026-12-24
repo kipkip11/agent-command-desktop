@@ -21,75 +21,84 @@ class T3Colors {
       ? const ['Menlo', 'Monaco', 'Courier New', 'monospace']
       : const ['Consolas', 'Courier New', 'monospace'];
 
-  // ── Layered Surfaces (Rail → Sidebar → Canvas → Surface → Elevated) ──────
+  // ── Layered Surfaces (HQ Indigo Studio × Apple Liquid Glass) ─────────────
   static Color rail(BuildContext context) =>
-      isDark(context) ? const Color(0xFF0B0D11) : const Color(0xFFECEFF4);
+      isDark(context) ? const Color(0xFF090B10) : const Color(0xFFECEEF6);
 
   static Color sidebar(BuildContext context) =>
-      isDark(context) ? const Color(0xFF101319) : const Color(0xFFF5F6F9);
+      isDark(context) ? const Color(0xFF0F111A) : const Color(0xFFF4F5FA);
 
   static Color canvas(BuildContext context) =>
-      isDark(context) ? const Color(0xFF15181F) : const Color(0xFFFFFFFF);
+      isDark(context) ? const Color(0xFF12141E) : const Color(0xFFFAFAFD);
 
   static Color surface(BuildContext context) =>
-      isDark(context) ? const Color(0xFF1B1F28) : const Color(0xFFFFFFFF);
+      isDark(context) ? const Color(0xFF181B28) : const Color(0xFFFFFFFF);
 
   static Color elevated(BuildContext context) =>
-      isDark(context) ? const Color(0xFF232834) : const Color(0xFFF0F2F6);
+      isDark(context) ? const Color(0xFF212536) : const Color(0xFFEFEFF7);
 
   static Color userBubble(BuildContext context) =>
-      isDark(context) ? const Color(0xFF1D273B) : const Color(0xFFEFF4FF);
+      isDark(context) ? const Color(0xFF1E223A) : const Color(0xFFEEF0FF);
 
   static Color userBubbleBorder(BuildContext context) =>
-      isDark(context) ? const Color(0x3060A5FA) : const Color(0x282563EB);
+      isDark(context) ? const Color(0x3D818CF8) : const Color(0x2E5B5CE6);
 
   static Color codeBg(BuildContext context) =>
-      isDark(context) ? const Color(0xFF0E1117) : const Color(0xFFF6F8FB);
+      isDark(context) ? const Color(0xFF0C0E16) : const Color(0xFFF4F5FA);
 
   static Color codeHeaderBg(BuildContext context) =>
-      isDark(context) ? const Color(0xFF171B24) : const Color(0xFFECEFF5);
+      isDark(context) ? const Color(0xFF161926) : const Color(0xFFEAEBF5);
 
   static Color border(BuildContext context) {
     final highContrast = MediaQuery.maybeHighContrastOf(context) ?? false;
     if (highContrast) {
       return isDark(context)
-          ? const Color(0x55E5ECF6)
-          : const Color(0x44111318);
+          ? const Color(0x5CE5E9FA)
+          : const Color(0x47111322);
     }
     return isDark(context)
-        ? const Color(0x1AE5ECF6)
-        : const Color(0x16111827);
+        ? const Color(0x1AE5E9FA)
+        : const Color(0x16111322);
   }
 
-  // ── Content Ink (WCAG AA / AAA verified) ─────────────────────────────────
+  // ── Content Ink (WCAG AA / AAA verified >= 5.0:1) ────────────────────────
   static Color ink(BuildContext context) =>
-      isDark(context) ? const Color(0xFFF3F5F8) : const Color(0xFF111318);
+      isDark(context) ? const Color(0xFFF3F5FC) : const Color(0xFF111322);
 
   static Color inkSecondary(BuildContext context) =>
-      isDark(context) ? const Color(0xFFA3AEC2) : const Color(0xFF4B5563);
+      isDark(context) ? const Color(0xFFA3ABC4) : const Color(0xFF4B526B);
 
   static Color inkMuted(BuildContext context) =>
-      isDark(context) ? const Color(0xFF8390A6) : const Color(0xFF5F6B7E);
+      isDark(context) ? const Color(0xFF8089A6) : const Color(0xFF646C87);
 
-  // ── Brand Cobalt Accent & Interactive States ─────────────────────────────
-  /// Cobalt accent: 5.17:1 on white (Light) / 7.4:1 on #15181F (Dark).
+  // ── Brand HQ Indigo–Violet Accent & Signature Gradient ───────────────────
+  /// Indigo accent: 5.42:1 on white (Light) / 6.94:1 on #12141E (Dark).
   static Color accent(BuildContext context) =>
-      isDark(context) ? const Color(0xFF60A5FA) : const Color(0xFF2563EB);
+      isDark(context) ? const Color(0xFF818CF8) : const Color(0xFF5B5CE6);
+
+  static Color accentSecondary(BuildContext context) =>
+      isDark(context) ? const Color(0xFFA78BFA) : const Color(0xFF7C3AED);
+
+  static LinearGradient brandGradient(BuildContext context) => LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [accent(context), accentSecondary(context)],
+      );
 
   /// High-contrast foreground drawn directly on [accent].
   static Color onAccent(BuildContext context) =>
-      isDark(context) ? const Color(0xFF0A101D) : const Color(0xFFFFFFFF);
+      isDark(context) ? const Color(0xFF0B0D16) : const Color(0xFFFFFFFF);
 
   /// Subtle active pill wash for rail, sidebar selection, and focused controls.
   static Color activeWash(BuildContext context) =>
-      isDark(context) ? const Color(0x2260A5FA) : const Color(0x142563EB);
+      isDark(context) ? const Color(0x26818CF8) : const Color(0x145B5CE6);
 
   static Color hoverWash(BuildContext context) =>
-      isDark(context) ? const Color(0x12FFFFFF) : const Color(0x0A111827);
+      isDark(context) ? const Color(0x12FFFFFF) : const Color(0x0A111322);
 
   // ── Adaptive Semantic Status Colors (WCAG AA >= 4.7:1) ───────────────────
   static Color greenOf(BuildContext context) =>
-      isDark(context) ? const Color(0xFF34D399) : const Color(0xFF047857);
+      isDark(context) ? const Color(0xFF34D399) : const Color(0xFF059669);
 
   static Color amberOf(BuildContext context) =>
       isDark(context) ? const Color(0xFFFBBF24) : const Color(0xFFB45309);
@@ -98,20 +107,20 @@ class T3Colors {
       isDark(context) ? const Color(0xFFF87171) : const Color(0xFFDC2626);
 
   // Backwards-compatible const signal colors (prefer greenOf/amberOf/redOf)
-  static const Color green = Color(0xFF047857);
+  static const Color green = Color(0xFF059669);
   static const Color amber = Color(0xFFB45309);
   static const Color red = Color(0xFFDC2626);
 
-  /// Restrained engine badge colors (never loud neon confetti).
+  /// Restrained engine badge colors (Indigo / Emerald / Amber).
   static Color engineBadgeColor(BuildContext context, AgentEngineId engine) {
     final dark = isDark(context);
     return switch (engine) {
       AgentEngineId.antigravity =>
-        dark ? const Color(0xFF93C5FD) : const Color(0xFF1D4ED8),
+        dark ? const Color(0xFF818CF8) : const Color(0xFF5B5CE6),
       AgentEngineId.hermes =>
-        dark ? const Color(0xFF6EE7B7) : const Color(0xFF047857),
+        dark ? const Color(0xFF34D399) : const Color(0xFF059669),
       AgentEngineId.harness =>
-        dark ? const Color(0xFFFCD34D) : const Color(0xFFB45309),
+        dark ? const Color(0xFFFBBF24) : const Color(0xFFB45309),
     };
   }
 

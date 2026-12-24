@@ -56,13 +56,13 @@ class _AgentCommandDesktopAppState extends State<AgentCommandDesktopApp> {
 
   ThemeData _buildTheme(Brightness brightness) {
     final isDark = brightness == Brightness.dark;
-    final canvas = isDark ? const Color(0xFF15181F) : const Color(0xFFFFFFFF);
-    final surface = isDark ? const Color(0xFF1B1F28) : const Color(0xFFFFFFFF);
-    final primary = isDark ? const Color(0xFF60A5FA) : const Color(0xFF2563EB);
-    final onPrimary = isDark ? const Color(0xFF0A101D) : const Color(0xFFFFFFFF);
-    final ink = isDark ? const Color(0xFFF3F5F8) : const Color(0xFF111318);
+    final canvas = isDark ? const Color(0xFF12141E) : const Color(0xFFFAFAFD);
+    final surface = isDark ? const Color(0xFF181B28) : const Color(0xFFFFFFFF);
+    final primary = isDark ? const Color(0xFF818CF8) : const Color(0xFF5B5CE6);
+    final onPrimary = isDark ? const Color(0xFF0B0D16) : const Color(0xFFFFFFFF);
+    final ink = isDark ? const Color(0xFFF3F5FC) : const Color(0xFF111322);
     final dividerColor =
-        isDark ? const Color(0x1AE5ECF6) : const Color(0x16111827);
+        isDark ? const Color(0x1AE5E9FA) : const Color(0x16111322);
 
     return ThemeData(
       useMaterial3: true,

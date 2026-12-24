@@ -1,7 +1,7 @@
 name: agent_command_desktop
 description: "HQ AI Studio — Multi-machine AI Agent Desktop for macOS, Windows, and Ubuntu/Linux."
 publish_to: 'none'
-version: 1.9.1+16
+version: 2.0.0+17
 
 environment:
   sdk: '>=3.4.0 <4.0.0'
@@ -20,6 +20,7 @@ dependencies:
   flutter_markdown: ^0.7.7+1
   markdown: ^7.2.2
   file_picker: ^13.6.3
+  pasteboard: ^0.4.0
 
 dev_dependencies:
   flutter_test:

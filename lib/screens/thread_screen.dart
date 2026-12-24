@@ -552,47 +552,89 @@ class _ThreadScreenState extends State<ThreadScreen> {
     ];
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(28, 42, 28, 28),
+      padding: const EdgeInsets.fromLTRB(28, 36, 28, 28),
       children: [
         Center(
           child: Container(
-            width: 52,
-            height: 52,
+            width: 60,
+            height: 60,
             decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  accent,
-                  accent.withValues(alpha: 0.72),
-                ],
-              ),
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(18),
               boxShadow: [
                 BoxShadow(
-                  color: accent.withValues(alpha: 0.25),
-                  blurRadius: 20,
-                  offset: const Offset(0, 8),
+                  color: accent.withValues(alpha: 0.28),
+                  blurRadius: 24,
+                  offset: const Offset(0, 10),
                 ),
               ],
             ),
-            child: Icon(
-              CupertinoIcons.sparkles,
-              size: 24,
-              color: T3Colors.onAccent(context),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(18),
+              child: Image.asset(
+                'assets/app_icon.png',
+                width: 60,
+                height: 60,
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => Container(
+                  decoration: BoxDecoration(
+                    gradient: T3Colors.brandGradient(context),
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  child: Icon(
+                    CupertinoIcons.sparkles,
+                    size: 26,
+                    color: T3Colors.onAccent(context),
+                  ),
+                ),
+              ),
             ),
           ),
         ),
-        const SizedBox(height: 18),
+        const SizedBox(height: 16),
+        Center(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+              color: T3Colors.elevated(context),
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(color: T3Colors.border(context), width: 0.75),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 7,
+                  height: 7,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: st.isConnected
+                        ? T3Colors.greenOf(context)
+                        : T3Colors.amberOf(context),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  'HQ AI Studio · $hostName',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: T3Colors.inkSecondary(context),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
         Text(
           session != null
               ? session.projectLabel
-              : 'Sẵn sàng trên $hostName',
+              : 'Hôm nay bạn muốn AI xử lý việc gì?',
           textAlign: TextAlign.center,
           style: TextStyle(
-            fontSize: 24,
+            fontSize: 25,
             fontWeight: FontWeight.w700,
-            letterSpacing: -0.5,
+            letterSpacing: -0.6,
             height: 1.2,
             color: T3Colors.ink(context),
           ),
@@ -600,16 +642,96 @@ class _ThreadScreenState extends State<ThreadScreen> {
         const SizedBox(height: 8),
         Text(
           session != null
-              ? 'Mọi lệnh và kết quả được đồng bộ hai chiều giữa macOS, Windows và iPhone.'
-              : 'Chọn một phiên ở cột bên trái, dùng bảng lệnh nhanh hoặc chọn tác vụ gợi ý bên dưới.',
+              ? 'Đồng bộ tức thì giữa macOS, Windows & iPhone · Dán ảnh trực tiếp bằng ${Platform.isMacOS ? 'Cmd+V' : 'Ctrl+V'}.'
+              : 'Chọn nhanh AI Agent bên dưới, dán ảnh chụp màn hình (${Platform.isMacOS ? 'Cmd+V' : 'Ctrl+V'}) hoặc bắt đầu từ gợi ý.',
           textAlign: TextAlign.center,
           style: TextStyle(
-            fontSize: 14,
+            fontSize: 13.5,
             height: 1.5,
             color: T3Colors.inkSecondary(context),
           ),
         ),
-        const SizedBox(height: 28),
+        const SizedBox(height: 20),
+        // Inline AionUi-style multi-agent segmented switcher
+        Center(
+          child: Container(
+            padding: const EdgeInsets.all(4),
+            decoration: BoxDecoration(
+              color: T3Colors.elevated(context),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: T3Colors.border(context), width: 0.75),
+            ),
+            child: Wrap(
+              spacing: 4,
+              runSpacing: 4,
+              alignment: WrapAlignment.center,
+              children: AgentEngineId.values.map((eng) {
+                final selected =
+                    (session?.engine ?? st.selectedEngine) == eng;
+                final engStatus =
+                    st.engines.where((e) => e.id == eng).firstOrNull;
+                final online = engStatus?.available ?? false;
+                final badgeColor = T3Colors.engineBadgeColor(context, eng);
+                return Material(
+                  color: selected
+                      ? T3Colors.surface(context)
+                      : Colors.transparent,
+                  borderRadius: BorderRadius.circular(10),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () => st.selectEngine(eng),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 13,
+                        vertical: 7,
+                      ),
+                      decoration: selected
+                          ? BoxDecoration(
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: badgeColor.withValues(alpha: 0.45),
+                                width: 0.85,
+                              ),
+                              boxShadow: T3Colors.quietShadow(context),
+                            )
+                          : null,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 7,
+                            height: 7,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: online
+                                  ? T3Colors.greenOf(context)
+                                  : T3Colors.inkMuted(context)
+                                      .withValues(alpha: 0.45),
+                            ),
+                          ),
+                          const SizedBox(width: 7),
+                          Text(
+                            eng.displayName,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: selected
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
+                              color: selected
+                                  ? T3Colors.ink(context)
+                                  : T3Colors.inkSecondary(context),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+        ),
+        const SizedBox(height: 24),
         LayoutBuilder(
           builder: (context, c) {
             final twoCols = c.maxWidth >= 520;

@@ -166,13 +166,23 @@ class _ChatTimelineBubbleState extends State<ChatTimelineBubble> {
                               att.localPath != null &&
                               File(att.localPath!).existsSync();
                           if (hasLocalImg) {
-                            return ClipRRect(
-                              borderRadius: BorderRadius.circular(12),
-                              child: Image.file(
+                            return GestureDetector(
+                              onTap: () => _openImageLightbox(
+                                context,
                                 File(att.localPath!),
-                                width: 160,
-                                height: 110,
-                                fit: BoxFit.cover,
+                                att.filename,
+                              ),
+                              child: MouseRegion(
+                                cursor: SystemMouseCursors.click,
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(12),
+                                  child: Image.file(
+                                    File(att.localPath!),
+                                    width: 170,
+                                    height: 118,
+                                    fit: BoxFit.cover,
+                                  ),
+                                ),
                               ),
                             );
                           }
@@ -882,4 +892,66 @@ class InlineApprovalCard extends StatelessWidget {
       ),
     );
   }
+}
+
+void _openImageLightbox(BuildContext context, File file, String filename) {
+  showDialog<void>(
+    context: context,
+    barrierColor: Colors.black.withValues(alpha: 0.86),
+    builder: (ctx) => Dialog(
+      backgroundColor: Colors.transparent,
+      insetPadding: const EdgeInsets.all(24),
+      child: Stack(
+        children: [
+          Center(
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(14),
+              child: InteractiveViewer(
+                minScale: 0.5,
+                maxScale: 4.0,
+                child: Image.file(file, fit: BoxFit.contain),
+              ),
+            ),
+          ),
+          Positioned(
+            top: 8,
+            left: 8,
+            right: 8,
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.black54,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    filename,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                const Spacer(),
+                IconButton(
+                  tooltip: 'Đóng xem ảnh',
+                  style: IconButton.styleFrom(
+                    backgroundColor: Colors.black54,
+                    foregroundColor: Colors.white,
+                  ),
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  icon: const Icon(CupertinoIcons.xmark, size: 16),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 }
