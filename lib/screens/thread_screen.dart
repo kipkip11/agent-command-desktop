@@ -359,6 +359,80 @@ class _ThreadScreenState extends State<ThreadScreen> {
             ),
           ),
           const SizedBox(width: 12),
+          if (session != null) ...[
+            PopupMenuButton<AgentEngineId>(
+              tooltip: 'Chuyển sang Agent khác & giữ nguyên ngữ cảnh dự án',
+              enabled: !st.isHandingOff,
+              onSelected: (target) => st.handoffActiveSession(
+                target,
+                reason: st.activeErrorLooksLikeQuota
+                    ? 'quota_exhausted'
+                    : 'manual',
+                autoContinue: true,
+              ),
+              itemBuilder: (ctx) => AgentEngineId.values
+                  .where((e) => e != session.engine)
+                  .map((e) {
+                final online =
+                    st.engines.where((x) => x.id == e).firstOrNull?.available ??
+                        false;
+                return PopupMenuItem<AgentEngineId>(
+                  value: e,
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 7,
+                        height: 7,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: online
+                              ? T3Colors.greenOf(ctx)
+                              : T3Colors.inkMuted(ctx),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        'Chuyển sang ${e.shortLabel} (giữ ngữ cảnh)',
+                        style: const TextStyle(fontSize: 13),
+                      ),
+                    ],
+                  ),
+                );
+              }).toList(),
+              child: Container(
+                height: 32,
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                decoration: BoxDecoration(
+                  color: T3Colors.elevated(context),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: T3Colors.border(context),
+                    width: 0.75,
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      CupertinoIcons.arrow_right_arrow_left,
+                      size: 13,
+                      color: accent,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      st.isHandingOff ? 'Đang bàn giao…' : 'Chuyển Agent',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: T3Colors.ink(context),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+          ],
           // Logical toolbar group (max 3 actions per `toolbars.md › Item groupings`)
           if (widget.onOpenCommandPalette != null) ...[
             Tooltip(
@@ -961,44 +1035,86 @@ class _ThreadScreenState extends State<ThreadScreen> {
                           width: 0.75,
                         ),
                       ),
-                      child: Row(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(
-                            CupertinoIcons.exclamationmark_triangle_fill,
-                            color: T3Colors.redOf(context),
-                            size: 16,
-                          ),
-                          const SizedBox(width: 9),
-                          Expanded(
-                            child: Text(
-                              st.activeErrorMessage!,
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                color: T3Colors.ink(context),
+                          Row(
+                            children: [
+                              Icon(
+                                CupertinoIcons.exclamationmark_triangle_fill,
+                                color: T3Colors.redOf(context),
+                                size: 16,
                               ),
-                            ),
-                          ),
-                          if (st.activeErrorMessage!
-                                  .toUpperCase()
-                                  .contains('ACP') ||
-                              st.activeErrorMessage!.contains('401') ||
-                              st.activeErrorMessage!
-                                  .toLowerCase()
-                                  .contains('xác thực'))
-                            TextButton(
-                              onPressed: st.isReconnectingEngine
-                                  ? null
-                                  : () => st.reconnectEngine(st.selectedEngine),
-                              child: Text(
-                                st.isReconnectingEngine
-                                    ? 'Đang nối…'
-                                    : 'Reset ACP',
+                              const SizedBox(width: 9),
+                              Expanded(
+                                child: Text(
+                                  st.activeErrorMessage!,
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    color: T3Colors.ink(context),
+                                  ),
+                                ),
                               ),
-                            ),
-                          TextButton(
-                            onPressed: st.dismissActiveError,
-                            child: const Text('Đóng'),
+                              if (st.activeErrorMessage!
+                                      .toUpperCase()
+                                      .contains('ACP') ||
+                                  st.activeErrorMessage!.contains('401') ||
+                                  st.activeErrorMessage!
+                                      .toLowerCase()
+                                      .contains('xác thực'))
+                                TextButton(
+                                  onPressed: st.isReconnectingEngine
+                                      ? null
+                                      : () =>
+                                          st.reconnectEngine(st.selectedEngine),
+                                  child: Text(
+                                    st.isReconnectingEngine
+                                        ? 'Đang nối…'
+                                        : 'Reset ACP',
+                                  ),
+                                ),
+                              TextButton(
+                                onPressed: st.dismissActiveError,
+                                child: const Text('Đóng'),
+                              ),
+                            ],
                           ),
+                          if (st.activeErrorLooksLikeQuota && session != null) ...[
+                            const SizedBox(height: 6),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(
+                                  '⚡ Chuyển tiếp ngay (giữ nguyên dự án):',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: T3Colors.ink(context),
+                                  ),
+                                ),
+                                for (final target in AgentEngineId.values
+                                    .where((e) => e != session.engine))
+                                  ActionChip(
+                                    label: Text(
+                                      st.isHandingOff
+                                          ? 'Đang chuyển…'
+                                          : '→ ${target.shortLabel}',
+                                      style: const TextStyle(fontSize: 12),
+                                    ),
+                                    onPressed: st.isHandingOff
+                                        ? null
+                                        : () => st.handoffActiveSession(
+                                              target,
+                                              reason: 'quota_exhausted',
+                                              autoContinue: true,
+                                            ),
+                                  ),
+                              ],
+                            ),
+                          ],
                         ],
                       ),
                     ),

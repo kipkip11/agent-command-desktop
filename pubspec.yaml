@@ -1,7 +1,7 @@
 name: agent_command_desktop
 description: "HQ AI Studio — Multi-machine AI Agent Desktop for macOS, Windows, and Ubuntu/Linux."
 publish_to: 'none'
-version: 2.3.1+21
+version: 2.4.0+22
 
 environment:
   sdk: '>=3.4.0 <4.0.0'

@@ -420,6 +420,76 @@ class AgentState extends ChangeNotifier {
     notifyListeners();
   }
 
+  bool _isHandingOff = false;
+  bool get isHandingOff => _isHandingOff;
+
+  bool get activeErrorLooksLikeQuota {
+    final low = (_activeErrorMessage ?? '').toLowerCase();
+    if (low.isEmpty) return false;
+    return low.contains('quota') ||
+        low.contains('429') ||
+        low.contains('rate limit') ||
+        low.contains('hết token') ||
+        low.contains('hết quota') ||
+        low.contains('credit balance') ||
+        low.contains('out of tokens');
+  }
+
+  Future<bool> handoffActiveSession(
+    AgentEngineId targetEngine, {
+    String reason = 'manual',
+    bool autoContinue = true,
+    String? initialPrompt,
+  }) async {
+    final src = _activeSession;
+    if (src == null || src.engine == targetEngine || _isHandingOff) {
+      return false;
+    }
+    _isHandingOff = true;
+    _activeErrorMessage = null;
+    _liveStatusMessage =
+        'Đang bàn giao ngữ cảnh dự án sang ${targetEngine.shortLabel}…';
+    notifyListeners();
+    try {
+      final (newSession, models, meta) = await _client.handoffSession(
+        sourceEngine: src.engine,
+        sourceSessionId: src.sessionId,
+        targetEngine: targetEngine,
+        cwd: src.cwd.isNotEmpty ? src.cwd : _selectedWorkspace?.path,
+        sourceProfile: src.profile,
+        targetProfile:
+            targetEngine == AgentEngineId.hermes ? _selectedHermesProfile : null,
+        reason: reason,
+        autoContinue: autoContinue,
+        initialPrompt: initialPrompt,
+      );
+      if (models.isNotEmpty) {
+        _engines = _engines
+            .map((e) => e.id == targetEngine ? e.copyWith(models: models) : e)
+            .toList();
+      }
+      _sessions.removeWhere((s) => s.sessionId == newSession.sessionId);
+      _sessions.insert(0, newSession);
+      _isHandingOff = false;
+      await openSession(newSession);
+      if (meta['auto_started'] == true) {
+        _isRunning = true;
+        _liveStatusMessage =
+            '${targetEngine.shortLabel} đã nhận bàn giao và đang tiếp tục…';
+        _startRunPolling(newSession);
+        notifyListeners();
+      }
+      return true;
+    } catch (e) {
+      _isHandingOff = false;
+      _liveStatusMessage = null;
+      _activeErrorMessage =
+          'Bàn giao sang ${targetEngine.shortLabel} thất bại: $e';
+      notifyListeners();
+      return false;
+    }
+  }
+
   void selectEngine(AgentEngineId engine) {
     final switchingFromSession =
         _activeSession != null && _activeSession!.engine != engine;
@@ -2462,6 +2532,19 @@ class AgentState extends ChangeNotifier {
             ),
           );
           _scheduleSaveTimeline();
+        }
+      case 'system.handoff':
+        final summary =
+            (event.data['summary'] ?? 'Đã bàn giao ngữ cảnh dự án sang Agent mới.')
+                .toString();
+        if (!_timeline.any((item) => item.id == 'ev-${event.seq}')) {
+          _timeline.add(
+            AgentTimelineItem(
+              id: 'ev-${event.seq}',
+              role: AgentTimelineRole.system,
+              content: summary,
+            ),
+          );
         }
       case 'error':
         _activeErrorMessage =

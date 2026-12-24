@@ -478,6 +478,48 @@ class AgentGatewayClient {
     return (session, models);
   }
 
+  Future<(AgentSessionSummary, List<AgentModelOption>, Map<String, dynamic>)>
+      handoffSession({
+    required AgentEngineId sourceEngine,
+    required String sourceSessionId,
+    required AgentEngineId targetEngine,
+    String? cwd,
+    String? sourceProfile,
+    String? targetProfile,
+    String? targetModel,
+    String reason = 'manual',
+    bool autoContinue = true,
+    String? initialPrompt,
+  }) async {
+    final body = <String, dynamic>{
+      'target_engine': targetEngine.value,
+      'reason': reason,
+      'auto_continue': autoContinue,
+      if (cwd != null && cwd.isNotEmpty) 'cwd': cwd,
+      if (sourceProfile != null && sourceProfile.isNotEmpty)
+        'source_profile': sourceProfile,
+      if (targetProfile != null && targetProfile.isNotEmpty)
+        'target_profile': targetProfile,
+      if (targetModel != null && targetModel.isNotEmpty)
+        'target_model': targetModel,
+      if (initialPrompt != null && initialPrompt.trim().isNotEmpty)
+        'initial_prompt': initialPrompt.trim(),
+    };
+    final data = await _postJson(
+      '/v1/sessions/${sourceEngine.value}/$sourceSessionId/handoff',
+      body: body,
+      timeout: const Duration(seconds: 45),
+    );
+    final session = AgentSessionSummary.fromJson(
+      (data['session'] as Map<String, dynamic>?) ?? const {},
+    );
+    final models = ((data['models'] as List?) ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(AgentModelOption.fromJson)
+        .toList();
+    return (session, models, data);
+  }
+
   Future<(List<Map<String, dynamic>>, List<AgentStreamEvent>, int)> fetchMessages({
     required AgentEngineId engine,
     required String sessionId,
