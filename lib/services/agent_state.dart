@@ -3589,6 +3589,8 @@ class AgentState extends ChangeNotifier {
       _client.saveHqAgentSchedule(payload);
   Future<Map<String, dynamic>> deleteHqAgentSchedule(String jobId) =>
       _client.deleteHqAgentSchedule(jobId);
+  Future<Map<String, dynamic>> auditHqAgentSecurity() =>
+      _client.auditHqAgentSecurity();
 
   Future<void> syncOnResume() async {
     if (_disposed || !_isConnected || _token.isEmpty) return;

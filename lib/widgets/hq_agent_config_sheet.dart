@@ -63,6 +63,27 @@ class _HqAgentConfigSheetState extends State<_HqAgentConfigSheet> {
   final TextEditingController _maxTokensCtrl =
       TextEditingController(text: '8192');
 
+  // v3.0 Bridges, Media & Browser CDP state
+  bool _tgEnabled = false;
+  bool _hasTgToken = false;
+  String _tgTokenMasked = '';
+  final TextEditingController _tgTokenCtrl = TextEditingController();
+  final TextEditingController _tgAllowedCtrl = TextEditingController();
+  final TextEditingController _discordWebhookCtrl = TextEditingController();
+  final TextEditingController _customWebhookCtrl = TextEditingController();
+  String _imageProvider = 'openai_compat';
+  final TextEditingController _imageModelCtrl =
+      TextEditingController(text: 'gpt-image-1');
+  final TextEditingController _falKeyCtrl = TextEditingController();
+  bool _hasFalKey = false;
+  String _falKeyMasked = '';
+  final TextEditingController _ttsVoiceCtrl =
+      TextEditingController(text: 'vi-VN-HoaiMyNeural');
+  final TextEditingController _cdpUrlCtrl = TextEditingController();
+  final TextEditingController _cdpPortCtrl = TextEditingController(text: '9229');
+  bool _auditing = false;
+  String? _auditSummary;
+
   @override
   void initState() {
     super.initState();
@@ -76,6 +97,15 @@ class _HqAgentConfigSheetState extends State<_HqAgentConfigSheet> {
     _maxTurnsCtrl.dispose();
     _temperatureCtrl.dispose();
     _maxTokensCtrl.dispose();
+    _tgTokenCtrl.dispose();
+    _tgAllowedCtrl.dispose();
+    _discordWebhookCtrl.dispose();
+    _customWebhookCtrl.dispose();
+    _imageModelCtrl.dispose();
+    _falKeyCtrl.dispose();
+    _ttsVoiceCtrl.dispose();
+    _cdpUrlCtrl.dispose();
+    _cdpPortCtrl.dispose();
     super.dispose();
   }
 
@@ -134,6 +164,39 @@ class _HqAgentConfigSheetState extends State<_HqAgentConfigSheet> {
           .whereType<Map>()
           .map((m) => Map<String, dynamic>.from(m))
           .toList();
+
+      final bridges = data['bridges'] is Map
+          ? Map<String, dynamic>.from(data['bridges'] as Map)
+          : const <String, dynamic>{};
+      _tgEnabled = bridges['telegram_enabled'] == true;
+      _hasTgToken = bridges['has_telegram_token'] == true;
+      _tgTokenMasked = (bridges['telegram_token_masked'] ?? '').toString();
+      _tgTokenCtrl.clear();
+      _tgAllowedCtrl.text =
+          ((bridges['telegram_allowed_users'] as List?) ?? const []).join(', ');
+      _discordWebhookCtrl.text =
+          (bridges['discord_webhook_url'] ?? '').toString();
+      _customWebhookCtrl.text =
+          (bridges['custom_webhook_url'] ?? '').toString();
+
+      final media = data['media'] is Map
+          ? Map<String, dynamic>.from(data['media'] as Map)
+          : const <String, dynamic>{};
+      final ip = (media['image_provider'] ?? 'openai_compat').toString();
+      _imageProvider = (ip == 'fal') ? 'fal' : 'openai_compat';
+      _imageModelCtrl.text =
+          (media['image_model'] ?? 'gpt-image-1').toString();
+      _hasFalKey = media['has_fal_api_key'] == true;
+      _falKeyMasked = (media['fal_api_key_masked'] ?? '').toString();
+      _falKeyCtrl.clear();
+      _ttsVoiceCtrl.text =
+          (media['tts_voice'] ?? 'vi-VN-HoaiMyNeural').toString();
+
+      final br = data['browser'] is Map
+          ? Map<String, dynamic>.from(data['browser'] as Map)
+          : const <String, dynamic>{};
+      _cdpUrlCtrl.text = (br['cdp_url'] ?? '').toString();
+      _cdpPortCtrl.text = (br['cdp_port'] ?? 9229).toString();
     });
   }
 
@@ -183,6 +246,29 @@ class _HqAgentConfigSheetState extends State<_HqAgentConfigSheet> {
         'load_workspace_skills': _loadSkills,
         'providers': _providers,
         'mcp_servers': _mcpServers,
+        'bridges': {
+          'telegram_enabled': _tgEnabled,
+          if (_tgTokenCtrl.text.trim().isNotEmpty)
+            'telegram_bot_token': _tgTokenCtrl.text.trim(),
+          'telegram_allowed_users': _tgAllowedCtrl.text
+              .split(RegExp(r'[,\n]+'))
+              .map((s) => s.trim())
+              .where((s) => s.isNotEmpty)
+              .toList(),
+          'discord_webhook_url': _discordWebhookCtrl.text.trim(),
+          'custom_webhook_url': _customWebhookCtrl.text.trim(),
+        },
+        'media': {
+          'image_provider': _imageProvider,
+          'image_model': _imageModelCtrl.text.trim(),
+          if (_falKeyCtrl.text.trim().isNotEmpty)
+            'fal_api_key': _falKeyCtrl.text.trim(),
+          'tts_voice': _ttsVoiceCtrl.text.trim(),
+        },
+        'browser': {
+          'cdp_url': _cdpUrlCtrl.text.trim(),
+          'cdp_port': int.tryParse(_cdpPortCtrl.text.trim()) ?? 9229,
+        },
       };
       final res = await widget.state.saveHqAgentConfig(payload);
       if (!mounted) return;
@@ -826,7 +912,7 @@ class _HqAgentConfigSheetState extends State<_HqAgentConfigSheet> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'HQ Agent v2.0 Studio (Rust)',
+                            'HQ Agent v3.0 Studio (Rust + Python)',
                             style: TextStyle(
                               fontSize: 17,
                               fontWeight: FontWeight.w800,
@@ -1300,8 +1386,48 @@ class _HqAgentConfigSheetState extends State<_HqAgentConfigSheet> {
               icon: const Icon(CupertinoIcons.add, size: 15),
               label: const Text('Tạo Skill'),
             ),
+            const SizedBox(width: 6),
+            OutlinedButton.icon(
+              onPressed: _auditing
+                  ? null
+                  : () async {
+                      setState(() {
+                        _auditing = true;
+                        _auditSummary = null;
+                      });
+                      try {
+                        final res = await widget.state.auditHqAgentSecurity();
+                        if (!mounted) return;
+                        final lvl = (res['risk_level'] ?? 'safe').toString();
+                        final cnt = ((res['findings'] as List?) ?? const []).length;
+                        setState(() {
+                          _auditSummary =
+                              'Security Guard: $lvl · Đã quét ${res['skills_audited'] ?? 0} skill & ${res['plugins_audited'] ?? 0} plugin ($cnt cảnh báo)';
+                        });
+                      } catch (e) {
+                        if (mounted) {
+                          setState(() => _auditSummary = 'Lỗi quét bảo mật: $e');
+                        }
+                      } finally {
+                        if (mounted) setState(() => _auditing = false);
+                      }
+                    },
+              icon: const Icon(CupertinoIcons.shield_lefthalf_fill, size: 14),
+              label: const Text('Quét bảo mật'),
+            ),
           ],
         ),
+        if (_auditSummary != null) ...[
+          const SizedBox(height: 6),
+          Text(
+            _auditSummary!,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: T3Colors.greenOf(context),
+            ),
+          ),
+        ],
         const SizedBox(height: 8),
         CupertinoSearchTextField(
           placeholder: 'Tìm nhanh trong $_skillsTotal skills…',
@@ -1555,6 +1681,150 @@ class _HqAgentConfigSheetState extends State<_HqAgentConfigSheet> {
               ),
             ),
           ),
+
+        const Divider(height: 26),
+
+        // Chat Bridges (Telegram, Discord, Webhook)
+        Text(
+          'Cầu nối Chat 24/7 (Telegram · Discord · Webhook)',
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w700,
+            color: T3Colors.ink(context),
+          ),
+        ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Bật Telegram Bot chạy ngầm (cô lập lỗi, không làm chết Agent)'),
+          value: _tgEnabled,
+          onChanged: (v) => setState(() => _tgEnabled = v),
+        ),
+        TextField(
+          controller: _tgTokenCtrl,
+          obscureText: true,
+          decoration: InputDecoration(
+            labelText: _hasTgToken
+                ? 'Telegram Bot Token (đang lưu: $_tgTokenMasked — để trống để giữ nguyên)'
+                : 'Telegram Bot Token (@BotFather)',
+            border: const OutlineInputBorder(),
+          ),
+        ),
+        const SizedBox(height: 8),
+        TextField(
+          controller: _tgAllowedCtrl,
+          decoration: const InputDecoration(
+            labelText: 'Telegram Allowed User IDs / Usernames (cách nhau dấu phẩy)',
+            hintText: 'VD: 123456789, hoangquoc',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        const SizedBox(height: 8),
+        TextField(
+          controller: _discordWebhookCtrl,
+          decoration: const InputDecoration(
+            labelText: 'Discord Webhook URL (tùy chọn)',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        const SizedBox(height: 8),
+        TextField(
+          controller: _customWebhookCtrl,
+          decoration: const InputDecoration(
+            labelText: 'Custom Webhook URL (tùy chọn)',
+            border: OutlineInputBorder(),
+          ),
+        ),
+
+        const Divider(height: 26),
+
+        // Media, Image Gen & Browser CDP
+        Text(
+          'Media (Sinh Ảnh AI · TTS) & Trình duyệt Chrome CDP',
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w700,
+            color: T3Colors.ink(context),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              child: DropdownButtonFormField<String>(
+                initialValue: _imageProvider,
+                decoration: const InputDecoration(
+                  labelText: 'Nhà cung cấp Ảnh AI',
+                  border: OutlineInputBorder(),
+                ),
+                items: const [
+                  DropdownMenuItem(value: 'openai_compat', child: Text('OpenAI-Compat / Custom API')),
+                  DropdownMenuItem(value: 'fal', child: Text('fal.ai (Flux / Imagen)')),
+                ],
+                onChanged: (v) {
+                  if (v != null) setState(() => _imageProvider = v);
+                },
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: TextField(
+                controller: _imageModelCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Model tạo ảnh',
+                  hintText: 'gpt-image-1 / fal-ai/flux/schnell',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        TextField(
+          controller: _falKeyCtrl,
+          obscureText: true,
+          decoration: InputDecoration(
+            labelText: _hasFalKey
+                ? 'fal.ai API Key (đang lưu: $_falKeyMasked — để trống giữ nguyên)'
+                : 'fal.ai API Key (tùy chọn)',
+            border: const OutlineInputBorder(),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _ttsVoiceCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Giọng TTS miễn phí (edge_tts)',
+                  hintText: 'vi-VN-HoaiMyNeural',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            SizedBox(
+              width: 110,
+              child: TextField(
+                controller: _cdpPortCtrl,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'CDP Port',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        TextField(
+          controller: _cdpUrlCtrl,
+          decoration: const InputDecoration(
+            labelText: 'Chrome/BrowserOS CDP URL (để trống = tự chạy Chrome headless)',
+            hintText: 'http://127.0.0.1:9222',
+            border: OutlineInputBorder(),
+          ),
+        ),
 
         const Divider(height: 26),
 

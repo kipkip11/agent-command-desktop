@@ -1444,6 +1444,10 @@ class AgentGatewayClient {
     return _deleteJson('/v1/hq-agent/schedules/${Uri.encodeComponent(jobId)}');
   }
 
+  Future<Map<String, dynamic>> auditHqAgentSecurity() async {
+    return _getJson('/v1/hq-agent/security/audit');
+  }
+
   void dispose() {
     _http.close();
   }
