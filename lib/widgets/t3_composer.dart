@@ -10,6 +10,7 @@ import '../models/agent_models.dart';
 import '../services/agent_state.dart';
 import '../services/agent_voice_service.dart';
 import '../services/clipboard_image_helper.dart';
+import 'hq_agent_config_sheet.dart';
 import 'model_quota_sheet.dart';
 import 't3_theme.dart';
 
@@ -842,6 +843,48 @@ class _T3ComposerState extends State<T3Composer> {
                   ),
                 ),
                 const SizedBox(width: 6),
+                if (activeEngine == AgentEngineId.hq)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: Material(
+                      color: T3Colors.elevated(context),
+                      borderRadius: BorderRadius.circular(10),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        onTap: () => showHqAgentConfigSheet(
+                          context,
+                          state: state,
+                          accent: accent,
+                        ),
+                        child: Container(
+                          constraints: const BoxConstraints(minHeight: 34),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                CupertinoIcons.slider_horizontal_3,
+                                size: 13,
+                                color: accent,
+                              ),
+                              const SizedBox(width: 5),
+                              Text(
+                                'Custom API',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: T3Colors.ink(context),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                 if (activeEngine == AgentEngineId.hermes)
                   PopupMenuButton<String>(
                     tooltip: 'Chọn Hermes Profile',

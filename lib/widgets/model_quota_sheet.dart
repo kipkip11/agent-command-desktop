@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../models/agent_models.dart';
 import '../services/agent_state.dart';
 import 'antigravity_accounts_sheet.dart';
+import 'hq_agent_config_sheet.dart';
 import 't3_theme.dart';
 
 Future<void> showModelAndQuotaSheet(
@@ -171,9 +172,7 @@ class _ModelQuotaSheetBodyState extends State<_ModelQuotaSheetBody> {
                     for (final eng in AgentEngineId.values) ...[
                       Expanded(
                         child: _EngineSegmentChip(
-                          label: eng == AgentEngineId.antigravity
-                              ? 'Antigravity'
-                              : (eng == AgentEngineId.hermes ? 'Hermes' : 'Harness'),
+                          label: eng.shortLabel,
                           selected: activeEngine == eng,
                           available: st.isEngineAvailable(eng),
                           accent: widget.accent,
@@ -328,7 +327,9 @@ class _ModelQuotaSheetBodyState extends State<_ModelQuotaSheetBody> {
                 child: Text(
                   engine == AgentEngineId.antigravity
                       ? 'Quota Model & Tài khoản ACP'
-                      : 'Token Usage & Ngữ cảnh',
+                      : (engine == AgentEngineId.hq
+                          ? 'HQ Agent (Rust) · Custom API & MCP'
+                          : 'Token Usage & Ngữ cảnh'),
                   style: TextStyle(
                     fontSize: 13.5,
                     fontWeight: FontWeight.w700,
@@ -393,6 +394,21 @@ class _ModelQuotaSheetBodyState extends State<_ModelQuotaSheetBody> {
                   ),
                 ),
               ],
+            ),
+          ],
+          if (engine == AgentEngineId.hq) ...[
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.tonalIcon(
+                onPressed: () => showHqAgentConfigSheet(
+                  context,
+                  state: st,
+                  accent: widget.accent,
+                ),
+                icon: const Icon(CupertinoIcons.slider_horizontal_3, size: 16),
+                label: const Text('Cấu hình Custom API, Providers & MCP'),
+              ),
             ),
           ],
           if (engine == AgentEngineId.antigravity &&

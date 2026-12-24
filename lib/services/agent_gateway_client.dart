@@ -1357,6 +1357,40 @@ class AgentGatewayClient {
     _decodeResponse(resp);
   }
 
+  Future<Map<String, dynamic>> fetchHqAgentConfig() async {
+    return _getJson('/v1/hq-agent/config');
+  }
+
+  Future<Map<String, dynamic>> saveHqAgentConfig(
+    Map<String, dynamic> payload,
+  ) async {
+    return _putJson('/v1/hq-agent/config', body: payload);
+  }
+
+  Future<Map<String, dynamic>> importHqAgentFromHermes() async {
+    return _postJson('/v1/hq-agent/import-hermes');
+  }
+
+  Future<Map<String, dynamic>> testHqAgentProvider(
+    Map<String, dynamic> payload,
+  ) async {
+    return _postJson(
+      '/v1/hq-agent/providers/test',
+      body: payload,
+      timeout: const Duration(seconds: 25),
+    );
+  }
+
+  Future<Map<String, dynamic>> fetchHqAgentProviderModels(
+    Map<String, dynamic> payload,
+  ) async {
+    return _postJson(
+      '/v1/hq-agent/providers/models',
+      body: payload,
+      timeout: const Duration(seconds: 25),
+    );
+  }
+
   void dispose() {
     _http.close();
   }

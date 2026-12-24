@@ -3535,6 +3535,36 @@ class AgentState extends ChangeNotifier {
     await openGroupRoom(roomId, silent: true);
   }
 
+  Future<Map<String, dynamic>> fetchHqAgentConfig() {
+    return _client.fetchHqAgentConfig();
+  }
+
+  Future<Map<String, dynamic>> saveHqAgentConfig(
+    Map<String, dynamic> payload,
+  ) async {
+    final res = await _client.saveHqAgentConfig(payload);
+    unawaited(refreshAll());
+    return res;
+  }
+
+  Future<Map<String, dynamic>> importHqAgentFromHermes() async {
+    final res = await _client.importHqAgentFromHermes();
+    unawaited(refreshAll());
+    return res;
+  }
+
+  Future<Map<String, dynamic>> testHqAgentProvider(
+    Map<String, dynamic> payload,
+  ) {
+    return _client.testHqAgentProvider(payload);
+  }
+
+  Future<Map<String, dynamic>> fetchHqAgentProviderModels(
+    Map<String, dynamic> payload,
+  ) {
+    return _client.fetchHqAgentProviderModels(payload);
+  }
+
   Future<void> syncOnResume() async {
     if (_disposed || !_isConnected || _token.isEmpty) return;
     final now = DateTime.now();

@@ -111,10 +111,12 @@ class T3Colors {
   static const Color amber = Color(0xFFB45309);
   static const Color red = Color(0xFFDC2626);
 
-  /// Restrained engine badge colors (Indigo / Emerald / Amber).
+  /// Restrained engine badge colors (Sky / Indigo / Emerald / Amber).
   static Color engineBadgeColor(BuildContext context, AgentEngineId engine) {
     final dark = isDark(context);
     return switch (engine) {
+      AgentEngineId.hq =>
+        dark ? const Color(0xFF38BDF8) : const Color(0xFF0284C7),
       AgentEngineId.antigravity =>
         dark ? const Color(0xFF818CF8) : const Color(0xFF5B5CE6),
       AgentEngineId.hermes =>

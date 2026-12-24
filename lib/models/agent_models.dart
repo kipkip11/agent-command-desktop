@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 enum AgentEngineId {
+  hq('hq', 'HQ Agent', 'Rust Native · Custom API'),
   antigravity('antigravity', 'Antigravity IDE', 'ACP v1 + IDE LS'),
   hermes('hermes', 'Hermes Agent', 'REST + SSE Runs'),
   harness('harness', 'DeepSeek Harness', 'ACP v1 (dsh)');
@@ -12,6 +13,7 @@ enum AgentEngineId {
   final String defaultSubtitle;
 
   String get shortLabel => switch (this) {
+        AgentEngineId.hq => 'HQ Agent',
         AgentEngineId.antigravity => 'Antigravity',
         AgentEngineId.hermes => 'Hermes',
         AgentEngineId.harness => 'Harness',
