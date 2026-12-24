@@ -222,6 +222,308 @@ class AgentGatewayClient {
     }
   }
 
+  Future<AgentSessionTelemetry?> fetchSessionMetrics({
+    required AgentEngineId engine,
+    required String sessionId,
+    String? model,
+  }) async {
+    try {
+      final data = await _getJson(
+        '/v1/sessions/${engine.value}/${Uri.encodeComponent(sessionId)}/metrics',
+        query: {if (model != null && model.isNotEmpty) 'model': model},
+      );
+      final raw = data['metrics'];
+      if (raw is Map<String, dynamic>) {
+        return AgentSessionTelemetry.fromJson(raw);
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<double> fetchSystemAvgTps() async {
+    try {
+      final data = await _getJson('/v1/telemetry/system');
+      return (data['system_avg_tps'] as num?)?.toDouble() ?? 0.0;
+    } catch (_) {
+      return 0.0;
+    }
+  }
+
+  Future<Map<String, dynamic>?> fetchSharedMemoryState({
+    String sessionId = '',
+    String workspaceCwd = '',
+  }) async {
+    try {
+      return await _getJson(
+        '/v1/memory/state',
+        query: {
+          if (sessionId.isNotEmpty) 'session_id': sessionId,
+          if (workspaceCwd.isNotEmpty) 'workspace_cwd': workspaceCwd,
+        },
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> recallSharedMemoryFacts({
+    String query = '',
+    String? scope,
+    String workspaceCwd = '',
+    String sessionId = '',
+    int limit = 12,
+  }) async {
+    try {
+      final data = await _getJson(
+        '/v1/memory/facts',
+        query: {
+          if (query.isNotEmpty) 'query': query,
+          if (scope != null && scope.isNotEmpty) 'scope': scope,
+          if (workspaceCwd.isNotEmpty) 'workspace_cwd': workspaceCwd,
+          if (sessionId.isNotEmpty) 'session_id': sessionId,
+          'limit': '$limit',
+        },
+      );
+      return ((data['facts'] as List?) ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<Map<String, dynamic>?> saveSharedMemoryFact({
+    required String topic,
+    required String fact,
+    String scope = 'workspace',
+    String workspaceCwd = '',
+    String sessionId = '',
+  }) async {
+    try {
+      return await _postJson(
+        '/v1/memory/facts',
+        body: {
+          'topic': topic,
+          'fact': fact,
+          'scope': scope,
+          'workspace_cwd': workspaceCwd,
+          'session_id': sessionId,
+          'author_engine': 'studio',
+        },
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<Map<String, dynamic>?> fetchBrowserStatus() async {
+    try {
+      return await _getJson('/v1/browser/status');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<Map<String, dynamic>?> navigateBrowser({
+    String action = 'goto',
+    String url = '',
+    String? tabId,
+    bool headless = true,
+  }) async {
+    try {
+      return await _postJson(
+        '/v1/browser/navigate',
+        body: {
+          'action': action,
+          'url': url,
+          if (tabId != null) 'tab_id': tabId,
+          'headless': headless,
+        },
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<bool> sendBrowserInput(Map<String, dynamic> payload) async {
+    try {
+      final res = await _postJson('/v1/browser/input', body: payload);
+      return res['ok'] == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Uri? browserScreencastWsUri({String? tabId, int quality = 72}) {
+    final base = Uri.tryParse(baseUrl);
+    if (base == null) return null;
+    final wsScheme = base.scheme == 'https' ? 'wss' : 'ws';
+    final prefix = base.path.endsWith('/')
+        ? base.path.substring(0, base.path.length - 1)
+        : base.path;
+    return base.replace(
+      scheme: wsScheme,
+      path: '$prefix/v1/ws/browser/screencast',
+      queryParameters: {
+        'token': token,
+        'quality': '$quality',
+        if (tabId != null && tabId.isNotEmpty) 'tab_id': tabId,
+      },
+    );
+  }
+
+  // --- Studio Vault (Skills, Plugins, Skill->Plugin, GitHub Repos) ---
+
+  Future<List<Map<String, dynamic>>> fetchVaultSkills() async {
+    try {
+      final d = await _getJson('/v1/vault/skills');
+      return ((d['skills'] as List?) ?? const []).whereType<Map<String, dynamic>>().toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<Map<String, dynamic>> saveVaultSkill(Map<String, dynamic> body) =>
+      _postJson('/v1/vault/skills', body: body);
+
+  Future<Map<String, dynamic>> setSkillAgents(String slug, List<String> agents) =>
+      _putJson('/v1/vault/skills/${Uri.encodeComponent(slug)}/agents', body: {'agents': agents});
+
+  Future<Map<String, dynamic>> compileSkillToPlugin(
+    String slug, {
+    List<String>? assignedAgents,
+    bool exportHarness = true,
+  }) =>
+      _postJson(
+        '/v1/vault/skills/${Uri.encodeComponent(slug)}/compile-plugin',
+        body: {
+          if (assignedAgents != null) 'assigned_agents': assignedAgents,
+          'export_harness': exportHarness,
+        },
+      );
+
+  Future<List<Map<String, dynamic>>> fetchVaultPlugins() async {
+    try {
+      final d = await _getJson('/v1/vault/plugins');
+      return ((d['plugins'] as List?) ?? const []).whereType<Map<String, dynamic>>().toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<Map<String, dynamic>> setPluginAgents(String pluginId, List<String> agents) =>
+      _putJson('/v1/vault/plugins/${Uri.encodeComponent(pluginId)}/agents', body: {'agents': agents});
+
+  Future<(List<Map<String, dynamic>>, List<String>)> fetchVaultRepos({String? category}) async {
+    try {
+      final d = await _getJson(
+        '/v1/vault/repos',
+        query: {if (category != null && category.isNotEmpty && category != 'all') 'category': category},
+      );
+      final repos = ((d['repos'] as List?) ?? const []).whereType<Map<String, dynamic>>().toList();
+      final cats = ((d['categories'] as List?) ?? const []).map((e) => e.toString()).toList();
+      return (repos, cats);
+    } catch (_) {
+      return (const <Map<String, dynamic>>[], const <String>[]);
+    }
+  }
+
+  Future<Map<String, dynamic>> addVaultRepo({
+    required String url,
+    String category = '',
+    List<String>? assignedAgents,
+  }) =>
+      _postJson(
+        '/v1/vault/repos',
+        body: {
+          'url': url,
+          if (category.isNotEmpty) 'category': category,
+          if (assignedAgents != null) 'assigned_agents': assignedAgents,
+        },
+      );
+
+  Future<Map<String, dynamic>> setRepoAgents(String slug, List<String> agents) =>
+      _putJson('/v1/vault/repos/${Uri.encodeComponent(slug)}/agents', body: {'agents': agents});
+
+  Future<void> deleteVaultRepo(String slug) async {
+    await _deleteJson('/v1/vault/repos/${Uri.encodeComponent(slug)}');
+  }
+
+  // --- Studio Agents, Multi-Agent Groups, Connections, Routines ---
+
+  Future<List<Map<String, dynamic>>> fetchStudioAgents() async {
+    try {
+      final d = await _getJson('/v1/studio/agents');
+      return ((d['agents'] as List?) ?? const []).whereType<Map<String, dynamic>>().toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<Map<String, dynamic>> createStudioAgent(Map<String, dynamic> body) =>
+      _postJson('/v1/studio/agents', body: body);
+
+  Future<List<Map<String, dynamic>>> fetchAgentGroups() async {
+    try {
+      final d = await _getJson('/v1/studio/agent-groups');
+      return ((d['groups'] as List?) ?? const []).whereType<Map<String, dynamic>>().toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<Map<String, dynamic>> saveAgentGroup(Map<String, dynamic> body) =>
+      _postJson('/v1/studio/agent-groups', body: body);
+
+  Future<Map<String, dynamic>?> fetchAgentGroupDetail(String groupId) async {
+    try {
+      final d = await _getJson('/v1/studio/agent-groups/${Uri.encodeComponent(groupId)}');
+      return d['group'] as Map<String, dynamic>?;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<Map<String, dynamic>> sendAgentGroupMessage(String groupId, String text) =>
+      _postJson(
+        '/v1/studio/agent-groups/${Uri.encodeComponent(groupId)}/messages',
+        body: {'text': text},
+      );
+
+  Future<void> deleteAgentGroup(String groupId) async {
+    await _deleteJson('/v1/studio/agent-groups/${Uri.encodeComponent(groupId)}');
+  }
+
+  Future<List<Map<String, dynamic>>> fetchStudioConnections() async {
+    try {
+      final d = await _getJson('/v1/studio/connections');
+      return ((d['connections'] as List?) ?? const []).whereType<Map<String, dynamic>>().toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<Map<String, dynamic>> saveStudioConnection(Map<String, dynamic> body) =>
+      _postJson('/v1/studio/connections', body: body);
+
+  Future<List<Map<String, dynamic>>> fetchStudioRoutines() async {
+    try {
+      final d = await _getJson('/v1/studio/routines');
+      return ((d['routines'] as List?) ?? const []).whereType<Map<String, dynamic>>().toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<Map<String, dynamic>> saveStudioRoutine(Map<String, dynamic> body) =>
+      _postJson('/v1/studio/routines', body: body);
+
+  Future<void> deleteStudioRoutine(String routineId, {String source = 'hq'}) async {
+    await _deleteJson('/v1/studio/routines/${Uri.encodeComponent(routineId)}?source=$source');
+  }
+
   Future<AgentEngineStatus?> reconnectEngine(AgentEngineId engine) async {
     final data = await _postJson('/v1/engines/${engine.value}/reconnect');
     final raw = data['engine'];

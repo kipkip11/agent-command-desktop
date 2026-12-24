@@ -26,9 +26,10 @@ import '../widgets/t3_theme.dart';
 import '../widgets/voice_conversation_sheet.dart';
 import 'group_workspace_view.dart';
 import 'hosts_settings_view.dart';
+import 'studio_hub_view.dart';
 import 'thread_screen.dart';
 
-enum _DesktopNavSection { threads, groups, settings }
+enum _DesktopNavSection { threads, groups, studio, settings }
 
 class _NewThreadIntent extends Intent {
   const _NewThreadIntent();
@@ -519,6 +520,7 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                   builder: (context, constraints) {
                     final canShowInspector =
                         _section != _DesktopNavSection.settings &&
+                            _section != _DesktopNavSection.studio &&
                             prefs.inspectorVisible &&
                             constraints.maxWidth >= 1140;
 
@@ -542,7 +544,8 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                             ),
 
                             // 2. Adaptive Sidebar (Sessions List OR AI Groups List)
-                            if (prefs.sidebarVisible) ...[
+                            if (prefs.sidebarVisible &&
+                                _section != _DesktopNavSection.studio) ...[
                               SizedBox(
                                 width: prefs.sidebarWidth,
                                 child: _section == _DesktopNavSection.groups
@@ -591,6 +594,13 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                             // 3. Main Content Canvas (ThreadScreen / GroupWorkspaceView / HostsSettingsView)
                             Expanded(
                               child: switch (_section) {
+                                _DesktopNavSection.studio => StudioHubView(
+                                    state: st,
+                                    onOpenThread: () => setState(
+                                      () => _section =
+                                          _DesktopNavSection.threads,
+                                    ),
+                                  ),
                                 _DesktopNavSection.settings => HostsSettingsView(
                                     state: st,
                                     prefs: prefs,
@@ -781,6 +791,16 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
             selected: _section == _DesktopNavSection.groups,
             badgeCount: runningGroupsCount,
             onTap: () => unawaited(_openGroupWorkspace()),
+          ),
+          const SizedBox(height: 6),
+          _RailDestination(
+            icon: _section == _DesktopNavSection.studio
+                ? CupertinoIcons.layers_alt_fill
+                : CupertinoIcons.layers_alt,
+            label: 'Kho Studio',
+            tooltip: 'Kho Skills, Plugins, Repos, Agents/Groups, Kết nối & Lịch trình',
+            selected: _section == _DesktopNavSection.studio,
+            onTap: () => setState(() => _section = _DesktopNavSection.studio),
           ),
           const SizedBox(height: 6),
           _RailDestination(

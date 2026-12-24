@@ -5,6 +5,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
 import '../services/agent_state.dart';
+import 'browser_live_panel.dart';
 import 'fleet_clusters_sheet.dart';
 import 'group_war_room_sheet.dart';
 import 'machine_picker_sheet.dart';
@@ -12,10 +13,13 @@ import 'model_quota_sheet.dart';
 import 't3_theme.dart';
 import 'voice_conversation_sheet.dart';
 
-/// Collapsible Right Context Inspector for Desktop wide displays (`split-views.md`).
-/// Surfaces Fleet machines, Git workspace changes, Model/Quota, and quick studio actions
-/// directly beside the thread to eliminate unnecessary modal bottom sheets.
-class DesktopInspectorPane extends StatelessWidget {
+enum _RightStudioTab { context, browser, memory }
+
+/// Collapsible & Resizable 3-Tab Right Studio Panel (`split-views.md`).
+/// Tab 1: Ngữ cảnh (Fleet, Model/Quota, Git, Shared Working State)
+/// Tab 2: Trình duyệt (Live CDP Browser & Agent Action View + Take-Over)
+/// Tab 3: Bộ nhớ chung (Cross-Agent Shared Facts & Recall)
+class DesktopInspectorPane extends StatefulWidget {
   const DesktopInspectorPane({
     super.key,
     required this.state,
@@ -30,7 +34,32 @@ class DesktopInspectorPane extends StatelessWidget {
   final VoidCallback? onOpenGroupWorkspace;
 
   @override
+  State<DesktopInspectorPane> createState() => _DesktopInspectorPaneState();
+}
+
+class _DesktopInspectorPaneState extends State<DesktopInspectorPane> {
+  _RightStudioTab _tab = _RightStudioTab.context;
+  double _width = 300;
+  bool _userResized = false;
+
+  void _selectTab(_RightStudioTab next) {
+    setState(() {
+      _tab = next;
+      if (!_userResized) {
+        _width = next == _RightStudioTab.browser ? 480 : 300;
+      }
+    });
+    if (next == _RightStudioTab.memory) {
+      unawaited(widget.state.refreshSharedMemoryState());
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final state = widget.state;
+    final onClose = widget.onClose;
+    final onOpenSettings = widget.onOpenSettings;
+    final onOpenGroupWorkspace = widget.onOpenGroupWorkspace;
     final accent = T3Colors.accent(context);
     final activeHost = state.activeHost;
     final activeSession = state.activeSession;
@@ -51,68 +80,108 @@ class DesktopInspectorPane extends StatelessWidget {
     final onlineRelayCount = state.relayMachines.length;
     final topPad = Platform.isMacOS ? 30.0 : 12.0;
 
-    return Container(
-      width: 280,
-      decoration: BoxDecoration(
-        color: T3Colors.sidebar(context),
-        border: Border(
-          left: BorderSide(color: T3Colors.border(context), width: 0.75),
-        ),
-      ),
-      child: Column(
-        children: [
-          Padding(
-            padding: EdgeInsets.fromLTRB(14, topPad, 8, 8),
-            child: Row(
-              children: [
-                Icon(
-                  CupertinoIcons.sidebar_right,
-                  size: 15,
-                  color: T3Colors.inkSecondary(context),
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        // Thin 1pt visual divider with generous 5px drag handle (`split-views.md`)
+        MouseRegion(
+          cursor: SystemMouseCursors.resizeLeftRight,
+          child: GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onHorizontalDragUpdate: (d) {
+              setState(() {
+                _userResized = true;
+                _width = (_width - d.delta.dx).clamp(270.0, 760.0);
+              });
+            },
+            child: SizedBox(
+              width: 5,
+              child: Center(
+                child: Container(
+                  width: 0.75,
+                  color: T3Colors.border(context),
                 ),
-                const SizedBox(width: 7),
-                Expanded(
-                  child: Text(
-                    'Bảng ngữ cảnh',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: -0.15,
-                      color: T3Colors.ink(context),
-                    ),
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'Ẩn Bảng ngữ cảnh',
-                  visualDensity: VisualDensity.compact,
-                  constraints:
-                      const BoxConstraints(minWidth: 28, minHeight: 28),
-                  padding: EdgeInsets.zero,
-                  onPressed: onClose,
-                  icon: Icon(
-                    CupertinoIcons.xmark,
-                    size: 14,
-                    color: T3Colors.inkMuted(context),
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
-          Divider(height: 1, color: T3Colors.border(context)),
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(12, 12, 12, 20),
-              children: [
-                // 1. Active Machine & Collaboration Card
-                _InspectorCard(
-                  title: 'MÁY CHỦ & PHỐI HỢP',
-                  trailing: _MiniLinkButton(
-                    label: 'Quyền máy',
-                    onTap: onOpenSettings,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
+        ),
+        AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          curve: Curves.easeOutCubic,
+          width: _width,
+          color: T3Colors.sidebar(context),
+          child: Column(
+            children: [
+              Padding(
+                padding: EdgeInsets.fromLTRB(10, topPad, 8, 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Container(
+                        padding: const EdgeInsets.all(2.5),
+                        decoration: BoxDecoration(
+                          color: T3Colors.elevated(context),
+                          borderRadius: BorderRadius.circular(9),
+                        ),
+                        child: Row(
+                          children: [
+                            _tabButton(
+                              context,
+                              tab: _RightStudioTab.context,
+                              icon: CupertinoIcons.sidebar_right,
+                              label: 'Ngữ cảnh',
+                            ),
+                            _tabButton(
+                              context,
+                              tab: _RightStudioTab.browser,
+                              icon: CupertinoIcons.globe,
+                              label: 'Trình duyệt',
+                            ),
+                            _tabButton(
+                              context,
+                              tab: _RightStudioTab.memory,
+                              icon: CupertinoIcons.layers_alt_fill,
+                              label: 'Bộ nhớ',
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    IconButton(
+                      tooltip: 'Ẩn bảng bên phải',
+                      visualDensity: VisualDensity.compact,
+                      constraints:
+                          const BoxConstraints(minWidth: 28, minHeight: 28),
+                      padding: EdgeInsets.zero,
+                      onPressed: onClose,
+                      icon: Icon(
+                        CupertinoIcons.xmark,
+                        size: 14,
+                        color: T3Colors.inkMuted(context),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Divider(height: 1, color: T3Colors.border(context)),
+              Expanded(
+                child: switch (_tab) {
+                  _RightStudioTab.browser => BrowserLivePanel(state: state),
+                  _RightStudioTab.memory => _SharedMemoryTabView(state: state),
+                  _RightStudioTab.context => ListView(
+                      padding: const EdgeInsets.fromLTRB(12, 12, 12, 20),
+                      children: [
+                        // 1. Active Machine & Collaboration Card
+                        _InspectorCard(
+                          title: 'MÁY CHỦ & PHỐI HỢP',
+                          trailing: _MiniLinkButton(
+                            label: 'Quyền máy',
+                            onTap: onOpenSettings,
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
                       Row(
                         children: [
                           Container(
@@ -537,7 +606,7 @@ class DesktopInspectorPane extends StatelessWidget {
                             : 'Phối hợp Mac + Windows',
                         onTap: () {
                           if (onOpenGroupWorkspace != null) {
-                            onOpenGroupWorkspace!();
+                            onOpenGroupWorkspace();
                           } else {
                             unawaited(
                               showGroupWarRoomSheet(context, state: state),
@@ -545,14 +614,309 @@ class DesktopInspectorPane extends StatelessWidget {
                           }
                         },
                       ),
+                      const SizedBox(height: 6),
+                      _StudioQuickRow(
+                        icon: CupertinoIcons.globe,
+                        color: T3Colors.accent(context),
+                        title: 'Trình duyệt & Agent Live',
+                        subtitle: 'Xem trực tiếp Agent thao tác web',
+                        onTap: () => _selectTab(_RightStudioTab.browser),
+                      ),
                     ],
                   ),
                 ),
               ],
             ),
+                },
+              ),
+            ],
           ),
-        ],
+        ),
+      ],
+    );
+  }
+
+  Widget _tabButton(
+    BuildContext context, {
+    required _RightStudioTab tab,
+    required IconData icon,
+    required String label,
+  }) {
+    final selected = _tab == tab;
+    return Expanded(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(7),
+        onTap: () => _selectTab(tab),
+        child: Container(
+          height: 26,
+          decoration: BoxDecoration(
+            color: selected ? T3Colors.surface(context) : Colors.transparent,
+            borderRadius: BorderRadius.circular(7),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                icon,
+                size: 12,
+                color: selected
+                    ? T3Colors.accent(context)
+                    : T3Colors.inkMuted(context),
+              ),
+              const SizedBox(width: 4),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                    color: selected
+                        ? T3Colors.ink(context)
+                        : T3Colors.inkSecondary(context),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
+    );
+  }
+}
+
+class _SharedMemoryTabView extends StatefulWidget {
+  const _SharedMemoryTabView({required this.state});
+  final AgentState state;
+
+  @override
+  State<_SharedMemoryTabView> createState() => _SharedMemoryTabViewState();
+}
+
+class _SharedMemoryTabViewState extends State<_SharedMemoryTabView> {
+  final TextEditingController _queryCtrl = TextEditingController();
+  final TextEditingController _topicCtrl = TextEditingController();
+  final TextEditingController _factCtrl = TextEditingController();
+  List<Map<String, dynamic>> _facts = const [];
+  bool _loading = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+
+  @override
+  void dispose() {
+    _queryCtrl.dispose();
+    _topicCtrl.dispose();
+    _factCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    if (!mounted) return;
+    setState(() => _loading = true);
+    final s = widget.state.activeSession;
+    await widget.state.refreshSharedMemoryState();
+    final facts = await widget.state.client.recallSharedMemoryFacts(
+      query: _queryCtrl.text.trim(),
+      workspaceCwd: s?.cwd ?? '',
+      sessionId: s?.sessionId ?? '',
+      limit: 15,
+    );
+    if (!mounted) return;
+    setState(() {
+      _facts = facts;
+      _loading = false;
+    });
+  }
+
+  Future<void> _addFact() async {
+    final topic = _topicCtrl.text.trim();
+    final fact = _factCtrl.text.trim();
+    if (fact.isEmpty) return;
+    final s = widget.state.activeSession;
+    await widget.state.client.saveSharedMemoryFact(
+      topic: topic.isEmpty ? 'note' : topic,
+      fact: fact,
+      workspaceCwd: s?.cwd ?? '',
+      sessionId: s?.sessionId ?? '',
+    );
+    _topicCtrl.clear();
+    _factCtrl.clear();
+    await _load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final mem = widget.state.activeMemoryState;
+    final capsule = (mem?['capsule'] ?? '').toString().trim();
+    final capsuleTok = (mem?['capsule_tokens_est'] as num?)?.toInt() ?? 0;
+    final muted = T3Colors.inkMuted(context);
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 20),
+      children: [
+        _InspectorCard(
+          title: 'WORKING STATE CAPSULE (~$capsuleTok TOK)',
+          trailing: _MiniLinkButton(label: 'Làm mới', onTap: _load),
+          child: Text(
+            capsule.isNotEmpty
+                ? capsule
+                : 'Chưa có trạng thái nén cho phiên này. Hệ thống tự động cập nhật sau mỗi lượt Agent.',
+            style: TextStyle(
+              fontSize: 11.5,
+              height: 1.45,
+              color: capsule.isNotEmpty ? T3Colors.ink(context) : muted,
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
+        _InspectorCard(
+          title: 'GHIM TRI THỨC CHO MỌI AGENT',
+          child: Column(
+            children: [
+              TextField(
+                controller: _topicCtrl,
+                style: TextStyle(fontSize: 12, color: T3Colors.ink(context)),
+                decoration: InputDecoration(
+                  hintText: 'Chủ đề (VD: deploy-rule, api-key-path)',
+                  hintStyle: TextStyle(fontSize: 11.5, color: muted),
+                  isDense: true,
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+                  filled: true,
+                  fillColor: T3Colors.elevated(context),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(8),
+                    borderSide: BorderSide.none,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 6),
+              TextField(
+                controller: _factCtrl,
+                maxLines: 2,
+                style: TextStyle(fontSize: 12, color: T3Colors.ink(context)),
+                decoration: InputDecoration(
+                  hintText: 'Nội dung quy tắc / quyết định muốn cả 4 Agent nhớ…',
+                  hintStyle: TextStyle(fontSize: 11.5, color: muted),
+                  isDense: true,
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+                  filled: true,
+                  fillColor: T3Colors.elevated(context),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(8),
+                    borderSide: BorderSide.none,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 7),
+              Align(
+                alignment: Alignment.centerRight,
+                child: FilledButton(
+                  onPressed: _addFact,
+                  style: FilledButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                  ),
+                  child: const Text('Lưu vào Bộ nhớ chung',
+                      style: TextStyle(fontSize: 11.5)),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+        _InspectorCard(
+          title: 'KHO FACTS DÙNG CHUNG (${_facts.length})',
+          child: Column(
+            children: [
+              TextField(
+                controller: _queryCtrl,
+                onSubmitted: (_) => unawaited(_load()),
+                style: TextStyle(fontSize: 12, color: T3Colors.ink(context)),
+                decoration: InputDecoration(
+                  hintText: 'Tìm nhanh (FTS5)…',
+                  hintStyle: TextStyle(fontSize: 11.5, color: muted),
+                  prefixIcon: Icon(CupertinoIcons.search, size: 13, color: muted),
+                  isDense: true,
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                  filled: true,
+                  fillColor: T3Colors.elevated(context),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(8),
+                    borderSide: BorderSide.none,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              if (_loading)
+                const Padding(
+                  padding: EdgeInsets.all(10),
+                  child: SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 1.8),
+                  ),
+                )
+              else if (_facts.isEmpty)
+                Text(
+                  'Chưa có fact nào trong phạm vi này.',
+                  style: TextStyle(fontSize: 11.5, color: muted),
+                )
+              else
+                for (final f in _facts)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 7),
+                    child: Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: T3Colors.elevated(context),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  (f['topic'] ?? 'fact').toString(),
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: T3Colors.ink(context),
+                                  ),
+                                ),
+                              ),
+                              Text(
+                                '${f['author_engine'] ?? 'studio'}',
+                                style: TextStyle(fontSize: 10, color: muted),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            (f['fact'] ?? '').toString(),
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: T3Colors.inkSecondary(context),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

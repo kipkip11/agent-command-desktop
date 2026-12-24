@@ -694,6 +694,131 @@ class AgentPendingAttachment {
   final bool isImage;
 }
 
+class AgentTurnMetrics {
+  const AgentTurnMetrics({
+    this.inputTokens = 0,
+    this.outputTokens = 0,
+    this.cacheReadTokens = 0,
+    this.reasoningTokens = 0,
+    this.totalTokens = 0,
+    this.contextWindowTokens = 128000,
+    this.ttftMs = 0,
+    this.durationMs = 0,
+    this.tokensPerSec = 0.0,
+    this.estimated = false,
+    this.live = false,
+  });
+
+  final int inputTokens;
+  final int outputTokens;
+  final int cacheReadTokens;
+  final int reasoningTokens;
+  final int totalTokens;
+  final int contextWindowTokens;
+  final int ttftMs;
+  final int durationMs;
+  final double tokensPerSec;
+  final bool estimated;
+  final bool live;
+
+  factory AgentTurnMetrics.fromJson(Map<String, dynamic> json) {
+    return AgentTurnMetrics(
+      inputTokens: (json['input_tokens'] as num?)?.toInt() ?? 0,
+      outputTokens: (json['output_tokens'] as num?)?.toInt() ?? 0,
+      cacheReadTokens: (json['cache_read_tokens'] as num?)?.toInt() ?? 0,
+      reasoningTokens: (json['reasoning_tokens'] as num?)?.toInt() ?? 0,
+      totalTokens: (json['total_tokens'] as num?)?.toInt() ?? 0,
+      contextWindowTokens: (json['context_window_tokens'] as num?)?.toInt() ?? 128000,
+      ttftMs: (json['ttft_ms'] as num?)?.toInt() ?? 0,
+      durationMs: (json['duration_ms'] as num?)?.toInt() ?? 0,
+      tokensPerSec: (json['tokens_per_sec'] as num?)?.toDouble() ?? 0.0,
+      estimated: json['estimated'] == true,
+      live: json['live'] == true,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'input_tokens': inputTokens,
+        'output_tokens': outputTokens,
+        'cache_read_tokens': cacheReadTokens,
+        'reasoning_tokens': reasoningTokens,
+        'total_tokens': totalTokens,
+        'context_window_tokens': contextWindowTokens,
+        'ttft_ms': ttftMs,
+        'duration_ms': durationMs,
+        'tokens_per_sec': tokensPerSec,
+        'estimated': estimated,
+      };
+}
+
+class AgentSessionTelemetry {
+  const AgentSessionTelemetry({
+    this.sessionId = '',
+    this.engine = '',
+    this.model = '',
+    this.contextWindowTokens = 128000,
+    this.contextUsedTokens = 0,
+    this.contextRemainingTokens = 128000,
+    this.contextUsedFraction = 0.0,
+    this.totalInputTokens = 0,
+    this.totalOutputTokens = 0,
+    this.totalCacheReadTokens = 0,
+    this.turnsCount = 0,
+    this.sessionAvgTps = 0.0,
+    this.systemAvgTps = 0.0,
+    this.lastTurn,
+  });
+
+  final String sessionId;
+  final String engine;
+  final String model;
+  final int contextWindowTokens;
+  final int contextUsedTokens;
+  final int contextRemainingTokens;
+  final double contextUsedFraction;
+  final int totalInputTokens;
+  final int totalOutputTokens;
+  final int totalCacheReadTokens;
+  final int turnsCount;
+  final double sessionAvgTps;
+  final double systemAvgTps;
+  final AgentTurnMetrics? lastTurn;
+
+  factory AgentSessionTelemetry.fromJson(Map<String, dynamic> json) {
+    final rawLast = json['last_turn'];
+    return AgentSessionTelemetry(
+      sessionId: (json['session_id'] ?? '').toString(),
+      engine: (json['engine'] ?? '').toString(),
+      model: (json['model'] ?? '').toString(),
+      contextWindowTokens: (json['context_window_tokens'] as num?)?.toInt() ?? 128000,
+      contextUsedTokens: (json['context_used_tokens'] as num?)?.toInt() ?? 0,
+      contextRemainingTokens: (json['context_remaining_tokens'] as num?)?.toInt() ?? 128000,
+      contextUsedFraction: (json['context_used_fraction'] as num?)?.toDouble() ?? 0.0,
+      totalInputTokens: (json['total_input_tokens'] as num?)?.toInt() ?? 0,
+      totalOutputTokens: (json['total_output_tokens'] as num?)?.toInt() ?? 0,
+      totalCacheReadTokens: (json['total_cache_read_tokens'] as num?)?.toInt() ?? 0,
+      turnsCount: (json['turns_count'] as num?)?.toInt() ?? 0,
+      sessionAvgTps: (json['session_avg_tps'] as num?)?.toDouble() ?? 0.0,
+      systemAvgTps: (json['system_avg_tps'] as num?)?.toDouble() ?? 0.0,
+      lastTurn: rawLast is Map<String, dynamic>
+          ? AgentTurnMetrics.fromJson(rawLast)
+          : null,
+    );
+  }
+}
+
+String formatCompactTokenCount(int tokens) {
+  if (tokens >= 1000000) {
+    final v = tokens / 1000000.0;
+    return v >= 10 ? '${v.toStringAsFixed(0)}M' : '${v.toStringAsFixed(1)}M';
+  }
+  if (tokens >= 1000) {
+    final v = tokens / 1000.0;
+    return v >= 100 ? '${v.toStringAsFixed(0)}K' : '${v.toStringAsFixed(1)}K';
+  }
+  return '$tokens';
+}
+
 class AgentTimelineItem {
   AgentTimelineItem({
     required this.id,
@@ -704,6 +829,7 @@ class AgentTimelineItem {
     this.status,
     this.isStreaming = false,
     this.attachments = const [],
+    this.metrics,
   });
 
   final String id;
@@ -714,6 +840,7 @@ class AgentTimelineItem {
   String? status;
   bool isStreaming;
   List<AgentAttachment> attachments;
+  AgentTurnMetrics? metrics;
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -724,10 +851,12 @@ class AgentTimelineItem {
         'status': status,
         if (attachments.isNotEmpty)
           'attachments': attachments.map((a) => a.toJson()).toList(),
+        if (metrics != null) 'metrics': metrics!.toJson(),
       };
 
   factory AgentTimelineItem.fromJson(Map<String, dynamic> json) {
     final rawAtt = (json['attachments'] as List?) ?? const [];
+    final rawMetrics = json['metrics'];
     return AgentTimelineItem(
       id: (json['id'] ?? '').toString(),
       role: AgentTimelineRole.fromWire(json['role']?.toString()),
@@ -740,6 +869,9 @@ class AgentTimelineItem {
           .whereType<Map<String, dynamic>>()
           .map(AgentAttachment.fromJson)
           .toList(),
+      metrics: rawMetrics is Map<String, dynamic>
+          ? AgentTurnMetrics.fromJson(rawMetrics)
+          : null,
     );
   }
 }

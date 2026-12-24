@@ -98,7 +98,9 @@ HOST_DISPLAY_NAME="Mac mini Pro"
         expect(find.text('Nhóm AI'), findsOneWidget);
         expect(find.text('Giọng nói'), findsOneWidget);
         expect(find.text('Máy chủ'), findsWidgets);
-        expect(find.text('Bảng ngữ cảnh'), findsOneWidget);
+        expect(find.text('Ngữ cảnh'), findsOneWidget);
+        expect(find.text('Trình duyệt'), findsOneWidget);
+        expect(find.text('Bộ nhớ'), findsOneWidget);
         expect(tester.takeException(), isNull);
 
         // Switch to Unified Nhóm AI workspace -> full-canvas Group View + Group Inspector (NO popup!)

@@ -38,6 +38,7 @@ class AgentState extends ChangeNotifier {
   final DesktopTokenStorage _secureStorage;
 
   final AgentGatewayClient _client;
+  AgentGatewayClient get client => _client;
   final AgentLocalStore _localStore;
 
   List<AgentHostProfile> _hosts = const [
@@ -57,6 +58,56 @@ class AgentState extends ChangeNotifier {
   bool _isRunning = false;
   String? _lastConnectionError;
   String? _activeErrorMessage;
+  AgentSessionTelemetry? _activeSessionTelemetry;
+  AgentTurnMetrics? _liveTurnMetrics;
+  double _systemAvgTps = 0.0;
+  Map<String, dynamic>? _activeMemoryState;
+
+  AgentSessionTelemetry? get activeSessionTelemetry => _activeSessionTelemetry;
+  AgentTurnMetrics? get liveTurnMetrics => _liveTurnMetrics;
+  double get systemAvgTps =>
+      (_activeSessionTelemetry?.systemAvgTps ?? 0.0) > 0
+          ? _activeSessionTelemetry!.systemAvgTps
+          : _systemAvgTps;
+  Map<String, dynamic>? get activeMemoryState => _activeMemoryState;
+
+  Future<void> refreshSessionTelemetry({AgentSessionSummary? session}) async {
+    final s = session ?? _activeSession;
+    if (!_isConnected) return;
+    if (s == null) {
+      final sysTps = await _client.fetchSystemAvgTps();
+      if (!_disposed && sysTps != _systemAvgTps) {
+        _systemAvgTps = sysTps;
+        notifyListeners();
+      }
+      return;
+    }
+    final telemetry = await _client.fetchSessionMetrics(
+      engine: s.engine,
+      sessionId: s.sessionId,
+      model: s.model ?? _selectedModelId,
+    );
+    if (_disposed) return;
+    if (telemetry != null && _activeSession?.sessionId == s.sessionId) {
+      _activeSessionTelemetry = telemetry;
+      if (telemetry.systemAvgTps > 0) {
+        _systemAvgTps = telemetry.systemAvgTps;
+      }
+      notifyListeners();
+    }
+  }
+
+  Future<void> refreshSharedMemoryState({AgentSessionSummary? session}) async {
+    final s = session ?? _activeSession;
+    if (!_isConnected || s == null) return;
+    final res = await _client.fetchSharedMemoryState(
+      sessionId: s.sessionId,
+      workspaceCwd: s.cwd,
+    );
+    if (_disposed || _activeSession?.sessionId != s.sessionId) return;
+    _activeMemoryState = res;
+    notifyListeners();
+  }
 
   AgentUserAccount? _currentUser;
   String _accountHubUrl = '';
@@ -437,12 +488,16 @@ class AgentState extends ChangeNotifier {
 
   Future<bool> handoffActiveSession(
     AgentEngineId targetEngine, {
+    String? targetProfile,
     String reason = 'manual',
     bool autoContinue = true,
     String? initialPrompt,
   }) async {
     final src = _activeSession;
-    if (src == null || src.engine == targetEngine || _isHandingOff) {
+    final sameTarget = src != null &&
+        src.engine == targetEngine &&
+        ((targetProfile ?? '').isEmpty || targetProfile == src.profile);
+    if (src == null || sameTarget || _isHandingOff) {
       return false;
     }
     _isHandingOff = true;
@@ -457,8 +512,10 @@ class AgentState extends ChangeNotifier {
         targetEngine: targetEngine,
         cwd: src.cwd.isNotEmpty ? src.cwd : _selectedWorkspace?.path,
         sourceProfile: src.profile,
-        targetProfile:
-            targetEngine == AgentEngineId.hermes ? _selectedHermesProfile : null,
+        targetProfile: targetProfile ??
+            (targetEngine == AgentEngineId.hermes
+                ? _selectedHermesProfile
+                : null),
         reason: reason,
         autoContinue: autoContinue,
         initialPrompt: initialPrompt,
@@ -1832,6 +1889,11 @@ class AgentState extends ChangeNotifier {
     _isRunning = session.status == 'running';
     _liveStatusMessage = null;
     _activeErrorMessage = null;
+    _liveTurnMetrics = null;
+    _activeSessionTelemetry = null;
+    _activeMemoryState = null;
+    unawaited(refreshSessionTelemetry(session: session));
+    unawaited(refreshSharedMemoryState(session: session));
     notifyListeners();
 
     try {
@@ -2545,6 +2607,32 @@ class AgentState extends ChangeNotifier {
               content: summary,
             ),
           );
+        }
+      case 'metrics.delta':
+        if (isReplay) break;
+        final live = AgentTurnMetrics.fromJson(event.data);
+        _liveTurnMetrics = live;
+        if (_timeline.isNotEmpty &&
+            _timeline.last.role == AgentTimelineRole.assistant) {
+          _timeline.last.metrics = live;
+        }
+      case 'turn.metrics':
+        final summary = AgentSessionTelemetry.fromJson(event.data);
+        _activeSessionTelemetry = summary;
+        if (summary.systemAvgTps > 0) {
+          _systemAvgTps = summary.systemAvgTps;
+        }
+        _liveTurnMetrics = null;
+        if (summary.lastTurn != null) {
+          final lastAssistantIdx = _timeline.lastIndexWhere(
+            (item) => item.role == AgentTimelineRole.assistant,
+          );
+          if (lastAssistantIdx >= 0) {
+            _timeline[lastAssistantIdx].metrics = summary.lastTurn;
+          }
+        }
+        if (!isReplay) {
+          unawaited(refreshSharedMemoryState());
         }
       case 'error':
         _activeErrorMessage =

@@ -1035,6 +1035,174 @@ class _T3ComposerState extends State<T3Composer> {
                   ),
               ],
             ),
+            const SizedBox(height: 6),
+            _StudioTelemetryFooterBar(
+              state: state,
+              activeEngine: activeEngine,
+              activeModelId: state.selectedModelId,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _StudioTelemetryFooterBar extends StatelessWidget {
+  const _StudioTelemetryFooterBar({
+    required this.state,
+    required this.activeEngine,
+    required this.activeModelId,
+  });
+
+  final AgentState state;
+  final AgentEngineId activeEngine;
+  final String? activeModelId;
+
+  static int _defaultContextFor(AgentEngineId engine, String? modelId) {
+    final m = (modelId ?? '').toLowerCase();
+    if (m.contains('gemini') ||
+        m.contains('neon') ||
+        m.contains('helium') ||
+        m.contains('carbon') ||
+        m.contains('hydrogen')) {
+      return 1000000;
+    }
+    if (m.contains('claude') || m.contains('sonnet') || m.contains('opus')) {
+      return 200000;
+    }
+    if (engine == AgentEngineId.antigravity) return 1000000;
+    return 128000;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tel = state.activeSessionTelemetry;
+    final live = state.liveTurnMetrics;
+    final ctxWindow = tel?.contextWindowTokens ??
+        _defaultContextFor(activeEngine, activeModelId);
+    final ctxUsed = tel?.contextUsedTokens ?? 0;
+    final ctxRemain = tel != null
+        ? tel.contextRemainingTokens
+        : (ctxWindow - ctxUsed).clamp(0, ctxWindow);
+    final fraction = ctxWindow > 0 ? (ctxUsed / ctxWindow).clamp(0.0, 1.0) : 0.0;
+    final pctLabel = (fraction * 100).toStringAsFixed(fraction < 0.1 ? 1 : 0);
+    final sysAvgTps = state.systemAvgTps;
+    final activeTps = (live != null && live.tokensPerSec > 0)
+        ? live.tokensPerSec
+        : (tel?.lastTurn?.tokensPerSec ?? 0.0);
+
+    final barColor = fraction >= 0.88
+        ? T3Colors.redOf(context)
+        : fraction >= 0.70
+            ? T3Colors.amberOf(context)
+            : T3Colors.accent(context);
+
+    final muted = T3Colors.inkMuted(context);
+    final secondary = T3Colors.inkSecondary(context);
+    final numStyle = TextStyle(
+      fontSize: 11,
+      fontWeight: FontWeight.w500,
+      color: secondary,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    final labelStyle = TextStyle(
+      fontSize: 11,
+      color: muted,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+
+    final tooltipLines = <String>[
+      'Tổng cửa sổ ngữ cảnh: ${formatCompactTokenCount(ctxWindow)} tokens',
+      'Đã dùng trong phiên: ${formatCompactTokenCount(ctxUsed)} ($pctLabel%)',
+      'Còn lại: ${formatCompactTokenCount(ctxRemain)} tokens',
+      if (tel != null) ...[
+        'Tổng phiên: ↑ ${formatCompactTokenCount(tel.totalInputTokens)} in · ↓ ${formatCompactTokenCount(tel.totalOutputTokens)} out (${tel.turnsCount} lượt)',
+        if (tel.totalCacheReadTokens > 0)
+          'Cache hit: ${formatCompactTokenCount(tel.totalCacheReadTokens)} tokens',
+      ],
+      if (activeTps > 0)
+        'Tốc độ phiên gần nhất: ${activeTps.toStringAsFixed(1)} tok/s',
+      if (sysAvgTps > 0)
+        'Tốc độ trung bình hệ thống: ${sysAvgTps.toStringAsFixed(1)} tok/s',
+    ].join('\n');
+
+    return Tooltip(
+      message: tooltipLines,
+      child: Container(
+        height: 24,
+        padding: const EdgeInsets.symmetric(horizontal: 6),
+        decoration: BoxDecoration(
+          border: Border(
+            top: BorderSide(
+              color: T3Colors.border(context).withValues(alpha: 0.65),
+              width: 0.6,
+            ),
+          ),
+        ),
+        child: Row(
+          children: [
+            // Context progress mini bar
+            SizedBox(
+              width: 44,
+              height: 4,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(2),
+                child: LinearProgressIndicator(
+                  value: fraction,
+                  backgroundColor: T3Colors.border(context),
+                  valueColor: AlwaysStoppedAnimation<Color>(barColor),
+                ),
+              ),
+            ),
+            const SizedBox(width: 7),
+            Flexible(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text('Tổng ', style: labelStyle),
+                    Text(formatCompactTokenCount(ctxWindow), style: numStyle),
+                    Text(' · Dùng ', style: labelStyle),
+                    Text(
+                      '${formatCompactTokenCount(ctxUsed)} ($pctLabel%)',
+                      style: numStyle.copyWith(
+                        color: fraction >= 0.70 ? barColor : secondary,
+                      ),
+                    ),
+                    Text(' · Còn ', style: labelStyle),
+                    Text(formatCompactTokenCount(ctxRemain), style: numStyle),
+                    if (activeTps > 0) ...[
+                      Text('  |  ', style: labelStyle),
+                      Icon(
+                        CupertinoIcons.bolt_fill,
+                        size: 10.5,
+                        color: live != null
+                            ? T3Colors.greenOf(context)
+                            : T3Colors.accent(context),
+                      ),
+                      const SizedBox(width: 2),
+                      Text(
+                        '${activeTps.toStringAsFixed(1)} tok/s',
+                        style: numStyle.copyWith(
+                          color: live != null
+                              ? T3Colors.greenOf(context)
+                              : secondary,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              sysAvgTps > 0
+                  ? 'TB hệ thống: ${sysAvgTps.toStringAsFixed(1)} tok/s'
+                  : 'TB hệ thống: -- tok/s',
+              style: labelStyle,
+            ),
           ],
         ),
       ),

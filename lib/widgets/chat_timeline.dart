@@ -438,8 +438,18 @@ class _ChatTimelineBubbleState extends State<ChatTimelineBubble> {
                           ),
                         ),
                       ),
+                      if (item.metrics != null &&
+                          (item.metrics!.totalTokens > 0 ||
+                              item.metrics!.tokensPerSec > 0)) ...[
+                        const SizedBox(width: 8),
+                        _TurnMetricsBadge(metrics: item.metrics!),
+                      ],
                     ],
                   ),
+                ] else if (item.metrics != null &&
+                    item.metrics!.tokensPerSec > 0) ...[
+                  const SizedBox(height: 6),
+                  _TurnMetricsBadge(metrics: item.metrics!, live: true),
                 ],
               ] else if (isStreaming)
                 Padding(
@@ -954,4 +964,74 @@ void _openImageLightbox(BuildContext context, File file, String filename) {
       ),
     ),
   );
+}
+
+class _TurnMetricsBadge extends StatelessWidget {
+  const _TurnMetricsBadge({
+    required this.metrics,
+    this.live = false,
+  });
+
+  final AgentTurnMetrics metrics;
+  final bool live;
+
+  @override
+  Widget build(BuildContext context) {
+    final muted = T3Colors.inkMuted(context);
+    final accent = live ? T3Colors.greenOf(context) : muted;
+    final prefix = metrics.estimated ? '~' : '';
+    final parts = <String>[];
+    if (live) {
+      parts.add('${metrics.tokensPerSec.toStringAsFixed(1)} tok/s');
+      if (metrics.outputTokens > 0) {
+        parts.add('$prefix${formatCompactTokenCount(metrics.outputTokens)} tok');
+      }
+    } else {
+      if (metrics.inputTokens > 0 || metrics.outputTokens > 0) {
+        parts.add(
+          '↑$prefix${formatCompactTokenCount(metrics.inputTokens)} · ↓$prefix${formatCompactTokenCount(metrics.outputTokens)} tok',
+        );
+      }
+      if (metrics.tokensPerSec > 0) {
+        parts.add('${metrics.tokensPerSec.toStringAsFixed(1)} tok/s');
+      }
+      if (metrics.durationMs > 0) {
+        parts.add('${(metrics.durationMs / 1000.0).toStringAsFixed(1)}s');
+      }
+    }
+    if (parts.isEmpty) return const SizedBox.shrink();
+
+    final tooltip = [
+      if (metrics.inputTokens > 0) 'Input: ${metrics.inputTokens} tokens',
+      if (metrics.outputTokens > 0) 'Output: ${metrics.outputTokens} tokens',
+      if (metrics.cacheReadTokens > 0) 'Cache read: ${metrics.cacheReadTokens} tokens',
+      if (metrics.reasoningTokens > 0) 'Reasoning: ${metrics.reasoningTokens} tokens',
+      if (metrics.ttftMs > 0) 'TTFT: ${metrics.ttftMs} ms',
+      if (metrics.durationMs > 0) 'Thời gian: ${(metrics.durationMs / 1000.0).toStringAsFixed(2)} s',
+      if (metrics.tokensPerSec > 0) 'Tốc độ: ${metrics.tokensPerSec.toStringAsFixed(1)} tok/s',
+      if (metrics.estimated) '(Ước lượng từ độ dài stream)',
+    ].join('\n');
+
+    return Tooltip(
+      message: tooltip,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (live) ...[
+            Icon(CupertinoIcons.bolt_fill, size: 11, color: accent),
+            const SizedBox(width: 3),
+          ],
+          Text(
+            parts.join(' · '),
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w500,
+              color: accent,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
