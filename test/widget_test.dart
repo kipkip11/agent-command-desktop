@@ -93,14 +93,42 @@ HOST_DISPLAY_NAME="Mac mini Pro"
         );
         await tester.pump();
 
-        // Streamlined 4-item Navigation Rail + Right Inspector
+        // Outer Navigation Rail Tabs + Right Inspector
         expect(find.text('Phiên'), findsOneWidget);
+        expect(find.text('Agent & Group'), findsOneWidget);
         expect(find.text('Nhóm AI'), findsOneWidget);
+        expect(find.text('Kho Studio'), findsOneWidget);
+        expect(find.text('Link'), findsOneWidget);
+        expect(find.text('Lịch trình'), findsOneWidget);
         expect(find.text('Giọng nói'), findsOneWidget);
         expect(find.text('Máy chủ'), findsWidgets);
         expect(find.text('Ngữ cảnh'), findsOneWidget);
         expect(find.text('Trình duyệt'), findsOneWidget);
         expect(find.text('Bộ nhớ'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        // Tap outer tabs: Kho Studio (only 3 asset tabs), Agent & Group, Link, Lịch trình
+        await tester.tap(find.text('Kho Studio'));
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(find.text('Kho Studio · Skills, Plugins & Kho Repo'), findsOneWidget);
+        expect(find.text('Skills'), findsOneWidget);
+        expect(find.text('Plugins'), findsOneWidget);
+        expect(find.text('Kho Repo'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        await tester.tap(find.text('Agent & Group'));
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(find.text('Agent & Group · Điều phối Đa Agent'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        await tester.tap(find.text('Link'));
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(find.text('Link · Kết nối Hợp nhất'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        await tester.tap(find.text('Lịch trình'));
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(find.text('Lịch trình · Tự động hóa (Routines)'), findsOneWidget);
         expect(tester.takeException(), isNull);
 
         // Switch to Unified Nhóm AI workspace -> full-canvas Group View + Group Inspector (NO popup!)

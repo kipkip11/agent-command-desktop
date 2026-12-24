@@ -25,6 +25,10 @@ Future<void> showDesktopCommandPalette(
   required VoidCallback onOpenSettings,
   required VoidCallback onSelectSessionView,
   VoidCallback? onOpenGroupWorkspace,
+  VoidCallback? onOpenAgentsAndGroups,
+  VoidCallback? onOpenStudioVault,
+  VoidCallback? onOpenLinks,
+  VoidCallback? onOpenSchedules,
 }) async {
   await showDialog<void>(
     context: context,
@@ -37,6 +41,10 @@ Future<void> showDesktopCommandPalette(
       onOpenSettings: onOpenSettings,
       onSelectSessionView: onSelectSessionView,
       onOpenGroupWorkspace: onOpenGroupWorkspace,
+      onOpenAgentsAndGroups: onOpenAgentsAndGroups,
+      onOpenStudioVault: onOpenStudioVault,
+      onOpenLinks: onOpenLinks,
+      onOpenSchedules: onOpenSchedules,
     ),
   );
 }
@@ -70,6 +78,10 @@ class _DesktopCommandPaletteDialog extends StatefulWidget {
     required this.onOpenSettings,
     required this.onSelectSessionView,
     this.onOpenGroupWorkspace,
+    this.onOpenAgentsAndGroups,
+    this.onOpenStudioVault,
+    this.onOpenLinks,
+    this.onOpenSchedules,
   });
 
   final AgentState state;
@@ -79,6 +91,10 @@ class _DesktopCommandPaletteDialog extends StatefulWidget {
   final VoidCallback onOpenSettings;
   final VoidCallback onSelectSessionView;
   final VoidCallback? onOpenGroupWorkspace;
+  final VoidCallback? onOpenAgentsAndGroups;
+  final VoidCallback? onOpenStudioVault;
+  final VoidCallback? onOpenLinks;
+  final VoidCallback? onOpenSchedules;
 
   @override
   State<_DesktopCommandPaletteDialog> createState() =>
@@ -150,6 +166,39 @@ class _DesktopCommandPaletteDialogState
           }
         },
       ),
+      if (widget.onOpenAgentsAndGroups != null)
+        _PaletteAction(
+          section: 'LỆNH NHANH',
+          title: 'Mở Agent & Group (Điều phối Đa Agent)',
+          subtitle: 'Tạo Job Agent theo chuyên môn & ghép Nhóm Multi-Agent',
+          icon: CupertinoIcons.person_2_square_stack_fill,
+          accentColor: accent,
+          onRun: widget.onOpenAgentsAndGroups!,
+        ),
+      if (widget.onOpenStudioVault != null)
+        _PaletteAction(
+          section: 'LỆNH NHANH',
+          title: 'Mở Kho Studio (Skills · Plugins · Kho Repo)',
+          subtitle: 'Quản lý kho tài nguyên dùng chung cho cả 4 Agent Engine',
+          icon: CupertinoIcons.layers_alt_fill,
+          onRun: widget.onOpenStudioVault!,
+        ),
+      if (widget.onOpenLinks != null)
+        _PaletteAction(
+          section: 'LỆNH NHANH',
+          title: 'Mở Link (Kết nối Hợp nhất)',
+          subtitle: 'Xem & quản lý kênh kết nối của HQ Agent, Hermes và MCP',
+          icon: CupertinoIcons.link_circle_fill,
+          onRun: widget.onOpenLinks!,
+        ),
+      if (widget.onOpenSchedules != null)
+        _PaletteAction(
+          section: 'LỆNH NHANH',
+          title: 'Mở Lịch trình (Routines tự động)',
+          subtitle: 'Quản lý tác vụ định kỳ trên Hermes Cron và HQ Scheduler',
+          icon: CupertinoIcons.clock_fill,
+          onRun: widget.onOpenSchedules!,
+        ),
       _PaletteAction(
         section: 'LỆNH NHANH',
         title: 'Quyền phối hợp & Nhật ký (Fleet)',
