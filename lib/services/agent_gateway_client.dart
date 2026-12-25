@@ -451,6 +451,55 @@ class AgentGatewayClient {
     await _deleteJson('/v1/vault/repos/${Uri.encodeComponent(slug)}');
   }
 
+  Future<Map<String, dynamic>?> fetchRepoAutoscan() async {
+    try {
+      return await _getJson('/v1/vault/repos/autoscan');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<Map<String, dynamic>> saveRepoAutoscan(Map<String, dynamic> body) =>
+      _putJson('/v1/vault/repos/autoscan', body: body);
+
+  Future<List<Map<String, dynamic>>> discoverVaultRepos({
+    List<String>? categories,
+    int? minStars,
+    int? maxSizeMb,
+    int limit = 20,
+    String query = '',
+  }) async {
+    final d = await _postJson(
+      '/v1/vault/repos/discover',
+      body: {
+        if (categories != null && categories.isNotEmpty) 'categories': categories,
+        if (minStars != null) 'min_stars': minStars,
+        if (maxSizeMb != null) 'max_size_mb': maxSizeMb,
+        'limit': limit,
+        if (query.trim().isNotEmpty) 'query': query.trim(),
+      },
+      timeout: const Duration(seconds: 45),
+    );
+    return ((d['candidates'] as List?) ?? const []).whereType<Map<String, dynamic>>().toList();
+  }
+
+  Future<Map<String, dynamic>> runRepoAutoscan({
+    List<String>? categories,
+    int? maxNew,
+    List<String>? assignedAgents,
+    String query = '',
+  }) =>
+      _postJson(
+        '/v1/vault/repos/autoscan/run',
+        body: {
+          if (categories != null && categories.isNotEmpty) 'categories': categories,
+          if (maxNew != null) 'max_new': maxNew,
+          if (assignedAgents != null) 'assigned_agents': assignedAgents,
+          if (query.trim().isNotEmpty) 'query': query.trim(),
+        },
+        timeout: const Duration(seconds: 180),
+      );
+
   // --- Studio Agents, Multi-Agent Groups, Connections, Routines ---
 
   Future<List<Map<String, dynamic>>> fetchStudioAgents() async {

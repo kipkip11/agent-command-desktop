@@ -47,6 +47,9 @@ class _StudioHubViewState extends State<StudioHubView> {
   List<Map<String, dynamic>> _repos = const [];
   List<String> _repoCategories = const [];
   String _selectedCategory = 'all';
+  String _repoSearchQuery = '';
+  Map<String, dynamic>? _autoscanState;
+  bool _autoscanBusy = false;
   List<Map<String, dynamic>> _agents = const [];
   List<Map<String, dynamic>> _agentGroups = const [];
   Map<String, dynamic>? _activeGroupDetail;
@@ -54,6 +57,7 @@ class _StudioHubViewState extends State<StudioHubView> {
   List<Map<String, dynamic>> _routines = const [];
 
   final TextEditingController _groupMsgCtrl = TextEditingController();
+  final TextEditingController _repoSearchCtrl = TextEditingController();
 
   StudioHubTab _defaultTabForMode(StudioSectionMode mode) {
     return switch (mode) {
@@ -84,6 +88,7 @@ class _StudioHubViewState extends State<StudioHubView> {
   @override
   void dispose() {
     _groupMsgCtrl.dispose();
+    _repoSearchCtrl.dispose();
     super.dispose();
   }
 
@@ -109,6 +114,7 @@ class _StudioHubViewState extends State<StudioHubView> {
           final (repos, cats) = await c.fetchVaultRepos(category: _selectedCategory);
           _repos = repos;
           if (cats.isNotEmpty) _repoCategories = cats;
+          _autoscanState = await c.fetchRepoAutoscan();
         case StudioHubTab.agents:
           _agents = await c.fetchStudioAgents();
           _agentGroups = await c.fetchAgentGroups();
@@ -1030,9 +1036,439 @@ class _StudioHubViewState extends State<StudioHubView> {
     );
   }
 
+  Future<void> _toggleAutoscanEnabled(bool enabled) async {
+    try {
+      final res = await widget.state.client.saveRepoAutoscan({'enabled': enabled});
+      if (mounted) {
+        setState(() => _autoscanState = res);
+      }
+      _toast(
+        enabled
+            ? 'Đã BẬT quét & tự nạp GitHub Repo định kỳ!'
+            : 'Đã TẮT quét GitHub Repo tự động.',
+      );
+    } catch (e) {
+      _toast('Lỗi lưu cấu hình Auto-Scan: $e');
+    }
+  }
+
+  Future<void> _runAutoscanNow() async {
+    if (_autoscanBusy) return;
+    setState(() => _autoscanBusy = true);
+    _toast('Đang quét GitHub & tự động lọc/nạp Repo đạt chuẩn…');
+    try {
+      final cats = _selectedCategory == 'all' ? null : <String>[_selectedCategory];
+      final res = await widget.state.client.runRepoAutoscan(categories: cats);
+      await _refreshTab();
+      _toast((res['message'] ?? 'Đã hoàn tất quét Repo tự động.').toString());
+    } catch (e) {
+      _toast('Lỗi quét Repo tự động: $e');
+    } finally {
+      if (mounted) setState(() => _autoscanBusy = false);
+    }
+  }
+
+  Future<void> _openAutoscanConfigDialog() async {
+    final cfg = (_autoscanState?['config'] as Map?)?.cast<String, dynamic>() ?? const {};
+    bool enabled = cfg['enabled'] == true;
+    int intervalHours = (cfg['interval_hours'] as num?)?.toInt() ?? 24;
+    final starsCtrl = TextEditingController(text: '${(cfg['min_stars'] as num?)?.toInt() ?? 1000}');
+    final sizeCtrl = TextEditingController(text: '${(cfg['max_size_mb'] as num?)?.toInt() ?? 45}');
+    final perRunCtrl = TextEditingController(text: '${(cfg['max_new_per_scan'] as num?)?.toInt() ?? 3}');
+    final maxTotalCtrl = TextEditingController(text: '${(cfg['max_total_repos'] as num?)?.toInt() ?? 60}');
+    final allCats = _repoCategories.isNotEmpty
+        ? _repoCategories
+        : const [
+            'ui-design',
+            'mobile-flutter',
+            'ai-agents',
+            'scraping-data',
+            'backend-api',
+            'security-qa',
+            'devops-infra',
+            'tools-cli',
+          ];
+    final selectedCats = Set<String>.from(
+      ((cfg['categories'] as List?) ?? allCats).map((e) => e.toString()),
+    );
+    final selectedAgents = Set<String>.from(
+      ((cfg['assigned_agents'] as List?) ?? _coreAgents).map((e) => e.toString()),
+    );
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          backgroundColor: T3Colors.surface(ctx),
+          title: const Text('Cấu hình Quét Repo Tự Động (Auto-Scan)'),
+          content: SizedBox(
+            width: 520,
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.only(top: 6),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SwitchListTile.adaptive(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Bật tự động quét định kỳ', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
+                    subtitle: const Text(
+                      'Tự động săn repo GitHub đạt chuẩn, kiểm tra bảo mật, clone nhẹ & lập chỉ mục FTS5.',
+                      style: TextStyle(fontSize: 11.5),
+                    ),
+                    value: enabled,
+                    onChanged: (v) => setD(() => enabled = v),
+                  ),
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<int>(
+                    isExpanded: true,
+                    initialValue: [6, 12, 24, 72].contains(intervalHours) ? intervalHours : 24,
+                    decoration: _dialogInputDecoration(ctx, label: 'Chu kỳ tự động quét'),
+                    items: const [
+                      DropdownMenuItem(value: 6, child: Text('Mỗi 6 giờ')),
+                      DropdownMenuItem(value: 12, child: Text('Mỗi 12 giờ')),
+                      DropdownMenuItem(value: 24, child: Text('Mỗi 24 giờ (Khuyến nghị)')),
+                      DropdownMenuItem(value: 72, child: Text('Mỗi 3 ngày (72 giờ)')),
+                    ],
+                    onChanged: (v) => setD(() => intervalHours = v ?? 24),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: starsCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: _dialogInputDecoration(ctx, label: 'Số sao tối thiểu (⭐)'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          controller: sizeCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: _dialogInputDecoration(ctx, label: 'Giới hạn MB/repo'),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: perRunCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: _dialogInputDecoration(ctx, label: 'Repo mới tối đa / đợt'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          controller: maxTotalCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: _dialogInputDecoration(ctx, label: 'Trần tổng toàn Kho'),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  const Text('Danh mục quét:', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: allCats
+                        .map(
+                          (cat) => FilterChip(
+                            label: Text(cat, style: const TextStyle(fontSize: 11.5)),
+                            selected: selectedCats.contains(cat),
+                            onSelected: (v) => setD(() => v ? selectedCats.add(cat) : selectedCats.remove(cat)),
+                          ),
+                        )
+                        .toList(),
+                  ),
+                  const SizedBox(height: 12),
+                  const Text('Tự gán cho Agent:', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: _coreAgents
+                        .map(
+                          (a) => FilterChip(
+                            label: Text(a.toUpperCase(), style: const TextStyle(fontSize: 11.5)),
+                            selected: selectedAgents.contains(a),
+                            onSelected: (v) => setD(() => v ? selectedAgents.add(a) : selectedAgents.remove(a)),
+                          ),
+                        )
+                        .toList(),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Hủy')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Lưu cấu hình')),
+          ],
+        ),
+      ),
+    );
+    if (ok == true) {
+      try {
+        final res = await widget.state.client.saveRepoAutoscan({
+          'enabled': enabled,
+          'interval_hours': intervalHours,
+          'min_stars': int.tryParse(starsCtrl.text.trim()) ?? 1000,
+          'max_size_mb': int.tryParse(sizeCtrl.text.trim()) ?? 45,
+          'max_new_per_scan': int.tryParse(perRunCtrl.text.trim()) ?? 3,
+          'max_total_repos': int.tryParse(maxTotalCtrl.text.trim()) ?? 60,
+          'categories': selectedCats.toList(),
+          'assigned_agents': selectedAgents.toList(),
+        });
+        if (mounted) setState(() => _autoscanState = res);
+        _toast('Đã lưu cấu hình Quét Repo Tự Động!');
+      } catch (e) {
+        _toast('Lỗi lưu cấu hình: $e');
+      }
+    }
+    starsCtrl.dispose();
+    sizeCtrl.dispose();
+    perRunCtrl.dispose();
+    maxTotalCtrl.dispose();
+  }
+
+  Future<void> _openDiscoverReposDialog() async {
+    final queryCtrl = TextEditingController();
+    List<Map<String, dynamic>> candidates = const [];
+    bool searching = true;
+    String? errMsg;
+    final addingUrls = <String>{};
+    final addedUrls = <String>{};
+
+    Future<void> runSearch(StateSetter setD) async {
+      setD(() {
+        searching = true;
+        errMsg = null;
+      });
+      try {
+        final cats = _selectedCategory == 'all' ? null : <String>[_selectedCategory];
+        final list = await widget.state.client.discoverVaultRepos(
+          categories: cats,
+          query: queryCtrl.text.trim(),
+          limit: 20,
+        );
+        setD(() {
+          candidates = list;
+          searching = false;
+        });
+      } catch (e) {
+        setD(() {
+          errMsg = '$e';
+          searching = false;
+        });
+      }
+    }
+
+    bool triggeredInitial = false;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) {
+          if (!triggeredInitial) {
+            triggeredInitial = true;
+            unawaited(runSearch(setD));
+          }
+          return AlertDialog(
+            backgroundColor: T3Colors.surface(ctx),
+            title: const Text('Quét & Gợi ý Repo GitHub chất lượng'),
+            content: SizedBox(
+              width: 620,
+              height: 460,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: queryCtrl,
+                          onSubmitted: (_) => unawaited(runSearch(setD)),
+                          decoration: _dialogInputDecoration(
+                            ctx,
+                            label: 'Từ khóa tùy chọn (để trống = quét theo danh mục đang chọn)',
+                            hint: 'VD: flutter ui, design system, mcp server, rust cli…',
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton.icon(
+                        onPressed: searching ? null : () => unawaited(runSearch(setD)),
+                        icon: const Icon(CupertinoIcons.search, size: 14),
+                        label: const Text('Quét', style: TextStyle(fontSize: 12.5)),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  if (searching)
+                    const Expanded(
+                      child: Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            CircularProgressIndicator(strokeWidth: 2.2),
+                            SizedBox(height: 10),
+                            Text('Đang quét GitHub & lọc theo tiêu chuẩn sao + dung lượng nhẹ…', style: TextStyle(fontSize: 12.5)),
+                          ],
+                        ),
+                      ),
+                    )
+                  else if (errMsg != null)
+                    Expanded(
+                      child: Center(
+                        child: Text('Lỗi quét GitHub: $errMsg', style: TextStyle(color: T3Colors.redOf(ctx), fontSize: 12.5)),
+                      ),
+                    )
+                  else if (candidates.isEmpty)
+                    const Expanded(
+                      child: Center(
+                        child: Text(
+                          'Không còn repo mới nào phù hợp (hoặc tất cả đã nằm trong Kho Repo). Hãy thử từ khóa khác.',
+                          style: TextStyle(fontSize: 12.5),
+                        ),
+                      ),
+                    )
+                  else
+                    Expanded(
+                      child: ListView.separated(
+                        itemCount: candidates.length,
+                        separatorBuilder: (_, __) => const SizedBox(height: 8),
+                        itemBuilder: (_, idx) {
+                          final c = candidates[idx];
+                          final url = (c['url'] ?? '').toString();
+                          final isAdding = addingUrls.contains(url);
+                          final isAdded = addedUrls.contains(url);
+                          return Container(
+                            padding: const EdgeInsets.all(11),
+                            decoration: BoxDecoration(
+                              color: T3Colors.elevated(ctx),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: T3Colors.border(ctx), width: 0.75),
+                            ),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Wrap(
+                                        spacing: 8,
+                                        runSpacing: 4,
+                                        crossAxisAlignment: WrapCrossAlignment.center,
+                                        children: [
+                                          Text(
+                                            '${c['full_name']}',
+                                            style: TextStyle(
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w700,
+                                              color: T3Colors.ink(ctx),
+                                            ),
+                                          ),
+                                          Text(
+                                            '⭐ ${c['stars']} · ${c['size_mb']} MB · ${c['category']}',
+                                            style: TextStyle(fontSize: 11, color: T3Colors.inkMuted(ctx)),
+                                          ),
+                                        ],
+                                      ),
+                                      if ((c['description'] ?? '').toString().isNotEmpty) ...[
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          '${c['description']}',
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(fontSize: 11.5, color: T3Colors.inkSecondary(ctx)),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                if (isAdded)
+                                  Chip(
+                                    label: const Text('Đã nạp', style: TextStyle(fontSize: 11)),
+                                    backgroundColor: T3Colors.greenOf(ctx).withValues(alpha: 0.16),
+                                  )
+                                else
+                                  FilledButton.tonalIcon(
+                                    onPressed: isAdding
+                                        ? null
+                                        : () async {
+                                            setD(() => addingUrls.add(url));
+                                            try {
+                                              await widget.state.client.addVaultRepo(
+                                                url: url,
+                                                category: (c['category'] ?? '').toString(),
+                                                assignedAgents: _coreAgents,
+                                              );
+                                              setD(() {
+                                                addingUrls.remove(url);
+                                                addedUrls.add(url);
+                                              });
+                                              unawaited(_refreshTab());
+                                            } catch (e) {
+                                              setD(() => addingUrls.remove(url));
+                                              _toast('Lỗi nạp ${c['full_name']}: $e');
+                                            }
+                                          },
+                                    icon: isAdding
+                                        ? const SizedBox(
+                                            width: 12,
+                                            height: 12,
+                                            child: CircularProgressIndicator(strokeWidth: 1.8),
+                                          )
+                                        : const Icon(CupertinoIcons.cloud_download, size: 14),
+                                    label: Text(isAdding ? 'Đang nạp' : 'Nạp', style: const TextStyle(fontSize: 11.5)),
+                                  ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Đóng')),
+            ],
+          );
+        },
+      ),
+    );
+    queryCtrl.dispose();
+  }
+
   Widget _buildReposTab(BuildContext context) {
     final cats = ['all', ..._repoCategories];
     final accent = T3Colors.accent(context);
+    final cfg = (_autoscanState?['config'] as Map?)?.cast<String, dynamic>() ?? const {};
+    final autoscanEnabled = cfg['enabled'] == true;
+    final intervalHours = (cfg['interval_hours'] as num?)?.toInt() ?? 24;
+    final maxTotal = (cfg['max_total_repos'] as num?)?.toInt() ?? 60;
+    final minStars = (cfg['min_stars'] as num?)?.toInt() ?? 1000;
+    final maxMb = (cfg['max_size_mb'] as num?)?.toInt() ?? 45;
+    final lastSummary = (cfg['last_summary'] ?? '').toString().trim();
+
+    final q = _repoSearchQuery.trim().toLowerCase();
+    final filteredRepos = q.isEmpty
+        ? _repos
+        : _repos.where((r) {
+            final hay = '${r['slug']} ${r['category']} ${r['description']} ${r['url']}'.toLowerCase();
+            return hay.contains(q);
+          }).toList();
+
     return ListView(
       padding: const EdgeInsets.fromLTRB(22, 18, 22, 96),
       children: [
@@ -1043,21 +1479,124 @@ class _StudioHubViewState extends State<StudioHubView> {
           runSpacing: 8,
           children: [
             Text(
-              'Kho Repo GitHub (${_repos.length})',
+              'Kho Repo GitHub (${filteredRepos.length}/${_repos.length})',
               style: TextStyle(
                 fontSize: 14.5,
                 fontWeight: FontWeight.w700,
                 color: T3Colors.ink(context),
               ),
             ),
-            FilledButton.icon(
-              onPressed: _openAddRepoDialog,
-              icon: const Icon(CupertinoIcons.plus, size: 14),
-              label: const Text('Thêm Repo GitHub', style: TextStyle(fontSize: 12.5)),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: _openDiscoverReposDialog,
+                  icon: const Icon(CupertinoIcons.sparkles, size: 14),
+                  label: const Text('Quét gợi ý', style: TextStyle(fontSize: 12.5)),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _autoscanBusy ? null : _runAutoscanNow,
+                  icon: _autoscanBusy
+                      ? const SizedBox(
+                          width: 13,
+                          height: 13,
+                          child: CircularProgressIndicator(strokeWidth: 1.8),
+                        )
+                      : const Icon(CupertinoIcons.arrow_2_circlepath, size: 14),
+                  label: Text(
+                    _autoscanBusy ? 'Đang quét…' : 'Quét & Tự nạp ngay',
+                    style: const TextStyle(fontSize: 12.5),
+                  ),
+                ),
+                FilledButton.icon(
+                  onPressed: _openAddRepoDialog,
+                  icon: const Icon(CupertinoIcons.plus, size: 14),
+                  label: const Text('Thêm Repo GitHub', style: TextStyle(fontSize: 12.5)),
+                ),
+              ],
             ),
           ],
         ),
         const SizedBox(height: 12),
+        // Auto-Scan Control Banner
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: T3Colors.surface(context),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: autoscanEnabled ? accent.withValues(alpha: 0.4) : T3Colors.border(context),
+              width: 0.9,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    CupertinoIcons.antenna_radiowaves_left_right,
+                    size: 16,
+                    color: autoscanEnabled ? accent : T3Colors.inkMuted(context),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      autoscanEnabled
+                          ? 'Quét Repo tự động: ĐANG BẬT (mỗi ${intervalHours}h · ≥$minStars⭐ · ≤${maxMb}MB · trần $maxTotal repo)'
+                          : 'Quét Repo tự động: ĐANG TẮT (bật để hệ thống tự săn & kiểm duyệt repo mới định kỳ)',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: T3Colors.ink(context),
+                      ),
+                    ),
+                  ),
+                  TextButton.icon(
+                    onPressed: _openAutoscanConfigDialog,
+                    icon: const Icon(CupertinoIcons.slider_horizontal_3, size: 14),
+                    label: const Text('Cấu hình', style: TextStyle(fontSize: 12)),
+                  ),
+                  Switch.adaptive(
+                    value: autoscanEnabled,
+                    onChanged: (v) => unawaited(_toggleAutoscanEnabled(v)),
+                  ),
+                ],
+              ),
+              if (lastSummary.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text(
+                  'Lần quét gần nhất: $lastSummary',
+                  style: TextStyle(fontSize: 11.5, color: T3Colors.inkSecondary(context)),
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        // Fast search bar inside Repo Vault
+        TextField(
+          controller: _repoSearchCtrl,
+          onChanged: (v) => setState(() => _repoSearchQuery = v),
+          decoration: _dialogInputDecoration(
+            context,
+            label: 'Tìm nhanh trong Kho Repo',
+            hint: 'Nhập tên repo, danh mục hoặc từ khóa…',
+          ).copyWith(
+            prefixIcon: Icon(CupertinoIcons.search, size: 15, color: T3Colors.inkMuted(context)),
+            suffixIcon: _repoSearchQuery.isNotEmpty
+                ? IconButton(
+                    icon: const Icon(CupertinoIcons.xmark_circle_fill, size: 15),
+                    onPressed: () {
+                      _repoSearchCtrl.clear();
+                      setState(() => _repoSearchQuery = '');
+                    },
+                  )
+                : null,
+          ),
+        ),
+        const SizedBox(height: 10),
         Wrap(
           spacing: 6,
           runSpacing: 6,
@@ -1093,12 +1632,14 @@ class _StudioHubViewState extends State<StudioHubView> {
           }).toList(),
         ),
         const SizedBox(height: 14),
-        if (_repos.isEmpty)
+        if (filteredRepos.isEmpty)
           Text(
-            'Chưa có Repo nào. Bấm "Thêm Repo GitHub" để clone nhẹ, phân loại & gán cho các Agent sử dụng.',
+            _repos.isEmpty
+                ? 'Chưa có Repo nào. Bấm "Quét & Tự nạp ngay" hoặc "Thêm Repo GitHub" để xây dựng Kho Repo.'
+                : 'Không có Repo nào khớp từ khóa "$_repoSearchQuery".',
             style: TextStyle(fontSize: 13, height: 1.4, color: T3Colors.inkMuted(context)),
           ),
-        for (final r in _repos)
+        for (final r in filteredRepos)
           Container(
             margin: const EdgeInsets.only(bottom: 10),
             padding: const EdgeInsets.all(14),
