@@ -98,7 +98,7 @@ HOST_DISPLAY_NAME="Mac mini Pro"
         expect(find.text('Agent & Group'), findsOneWidget);
         expect(find.text('Nhóm AI'), findsOneWidget);
         expect(find.text('Kho Studio'), findsOneWidget);
-        expect(find.text('Link'), findsOneWidget);
+        expect(find.text('Kết nối'), findsOneWidget);
         expect(find.text('Lịch trình'), findsOneWidget);
         expect(find.text('Giọng nói'), findsOneWidget);
         expect(find.text('Máy chủ'), findsWidgets);
@@ -121,7 +121,7 @@ HOST_DISPLAY_NAME="Mac mini Pro"
         expect(find.text('Agent & Group · Điều phối Đa Agent'), findsOneWidget);
         expect(tester.takeException(), isNull);
 
-        await tester.tap(find.text('Link'));
+        await tester.tap(find.text('Kết nối'));
         await tester.pump(const Duration(milliseconds: 200));
         expect(find.text('Link · Kết nối Hợp nhất'), findsOneWidget);
         expect(tester.takeException(), isNull);

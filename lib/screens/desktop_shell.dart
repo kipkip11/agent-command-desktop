@@ -856,7 +856,7 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                       }
                     },
                   ),
-                  const SizedBox(height: 5),
+                  const SizedBox(height: 3),
                   _RailDestination(
                     icon: _section == _DesktopNavSection.agents
                         ? CupertinoIcons.person_2_square_stack_fill
@@ -867,7 +867,7 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                     onTap: () =>
                         setState(() => _section = _DesktopNavSection.agents),
                   ),
-                  const SizedBox(height: 5),
+                  const SizedBox(height: 3),
                   _RailDestination(
                     icon: CupertinoIcons.person_3_fill,
                     label: 'Nhóm AI',
@@ -876,7 +876,7 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                     badgeCount: runningGroupsCount,
                     onTap: () => unawaited(_openGroupWorkspace()),
                   ),
-                  const SizedBox(height: 5),
+                  const SizedBox(height: 3),
                   _RailDestination(
                     icon: _section == _DesktopNavSection.studio
                         ? CupertinoIcons.layers_alt_fill
@@ -887,18 +887,18 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                     onTap: () =>
                         setState(() => _section = _DesktopNavSection.studio),
                   ),
-                  const SizedBox(height: 5),
+                  const SizedBox(height: 3),
                   _RailDestination(
                     icon: _section == _DesktopNavSection.links
                         ? CupertinoIcons.link_circle_fill
                         : CupertinoIcons.link,
-                    label: 'Link',
+                    label: 'Kết nối',
                     tooltip: 'Kết nối hợp nhất (HQ Agent · Hermes · MCP)',
                     selected: _section == _DesktopNavSection.links,
                     onTap: () =>
                         setState(() => _section = _DesktopNavSection.links),
                   ),
-                  const SizedBox(height: 5),
+                  const SizedBox(height: 3),
                   _RailDestination(
                     icon: _section == _DesktopNavSection.schedules
                         ? CupertinoIcons.clock_fill
@@ -909,7 +909,7 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                     onTap: () =>
                         setState(() => _section = _DesktopNavSection.schedules),
                   ),
-                  const SizedBox(height: 5),
+                  const SizedBox(height: 3),
                   _RailDestination(
                     icon: CupertinoIcons.waveform_circle_fill,
                     label: 'Giọng nói',
@@ -917,7 +917,7 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                     selected: false,
                     onTap: () => showVoiceConversationSheet(context, state: st),
                   ),
-                  const SizedBox(height: 5),
+                  const SizedBox(height: 3),
                   _RailDestination(
                     icon: CupertinoIcons.desktopcomputer,
                     label: 'Máy chủ',
@@ -1986,7 +1986,7 @@ class _RailDestinationState extends State<_RailDestination> {
             onTap: widget.onTap,
             child: Container(
               width: 78,
-              padding: const EdgeInsets.symmetric(vertical: 6.5, horizontal: 4),
+              padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 4),
               decoration: BoxDecoration(
                 color: widget.selected
                     ? T3Colors.activeWash(context)
