@@ -97,9 +97,13 @@ HOST_DISPLAY_NAME="Mac mini Pro"
 
         // Unified macOS Source List Sidebar (no 52px rail):
         // Conversation filters + 3 clean Studio rows.
-        expect(find.text('Tất cả'), findsOneWidget);
+        expect(find.text('Tất cả'), findsWidgets);
         expect(find.text('1-1'), findsOneWidget);
         expect(find.text('Nhóm'), findsOneWidget);
+        expect(find.text('HQ'), findsOneWidget);
+        expect(find.text('AGY'), findsOneWidget);
+        expect(find.text('Hermes'), findsOneWidget);
+        expect(find.text('Harness'), findsOneWidget);
         expect(find.bySemanticsLabel('Kho & Kết nối'), findsOneWidget);
         expect(find.bySemanticsLabel('Tự động hóa'), findsOneWidget);
         expect(find.bySemanticsLabel('Máy chủ & Cài đặt'), findsOneWidget);

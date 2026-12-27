@@ -93,6 +93,8 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
   final TextEditingController _searchCtrl = TextEditingController();
   final FocusNode _searchFocus = FocusNode();
   final Set<String> _collapsedProjects = <String>{};
+  final Set<AgentEngineId> _collapsedEngines = <AgentEngineId>{};
+  final Set<AgentEngineId> _expandedEngineHistory = <AgentEngineId>{};
   late final DesktopUpdateService _updateService;
 
   StreamSubscription<DesktopNotice>? _noticeSub;
@@ -1263,11 +1265,31 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                 ),
                 const SizedBox(width: 4),
                 PopupMenuButton<String>(
-                  tooltip: 'Lọc Engine, Nhóm dự án & Đồng bộ',
+                  tooltip: 'Tùy chọn hiển thị & Lọc Engine',
                   padding: EdgeInsets.zero,
+                  color: T3Colors.surface(context),
+                  elevation: 6,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    side: BorderSide(
+                      color: T3Colors.border(context),
+                      width: 0.75,
+                    ),
+                  ),
                   onSelected: (val) {
-                    if (val == 'toggle_project') {
-                      setState(() => _groupByProject = !_groupByProject);
+                    if (val == 'group_agent') {
+                      setState(() => _groupByProject = false);
+                    } else if (val == 'group_project') {
+                      setState(() => _groupByProject = true);
+                    } else if (val == 'toggle_collapse_all') {
+                      setState(() {
+                        if (_collapsedEngines.length ==
+                            AgentEngineId.values.length) {
+                          _collapsedEngines.clear();
+                        } else {
+                          _collapsedEngines.addAll(AgentEngineId.values);
+                        }
+                      });
                     } else if (val == 'sync') {
                       unawaited(st.syncAllEngines());
                     } else if (val == 'engine_all') {
@@ -1281,8 +1303,46 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                     }
                   },
                   itemBuilder: (_) => [
-                    PopupMenuItem(
-                      value: 'toggle_project',
+                    PopupMenuItem<String>(
+                      enabled: false,
+                      height: 24,
+                      child: Text(
+                        'NHÓM LỊCH SỬ',
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.6,
+                          color: T3Colors.inkMuted(context),
+                        ),
+                      ),
+                    ),
+                    PopupMenuItem<String>(
+                      value: 'group_agent',
+                      height: 34,
+                      child: Row(
+                        children: [
+                          Icon(
+                            !_groupByProject
+                                ? CupertinoIcons.checkmark_alt
+                                : CupertinoIcons.square_stack_3d_up,
+                            size: 14,
+                            color: !_groupByProject
+                                ? accent
+                                : T3Colors.inkSecondary(context),
+                          ),
+                          const SizedBox(width: 8),
+                          const Expanded(
+                            child: Text(
+                              'Theo 4 Agent',
+                              style: TextStyle(fontSize: 12.5),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    PopupMenuItem<String>(
+                      value: 'group_project',
+                      height: 34,
                       child: Row(
                         children: [
                           Icon(
@@ -1290,36 +1350,185 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                                 ? CupertinoIcons.checkmark_alt
                                 : CupertinoIcons.folder,
                             size: 14,
+                            color: _groupByProject
+                                ? accent
+                                : T3Colors.inkSecondary(context),
                           ),
                           const SizedBox(width: 8),
-                          Text(_groupByProject
-                              ? 'Đang nhóm theo dự án'
-                              : 'Nhóm theo dự án'),
+                          const Expanded(
+                            child: Text(
+                              'Theo Dự án',
+                              style: TextStyle(fontSize: 12.5),
+                            ),
+                          ),
                         ],
                       ),
                     ),
-                    PopupMenuItem(
+                    if (!_groupByProject)
+                      PopupMenuItem<String>(
+                        value: 'toggle_collapse_all',
+                        height: 34,
+                        child: Row(
+                          children: [
+                            Icon(
+                              _collapsedEngines.length ==
+                                      AgentEngineId.values.length
+                                  ? CupertinoIcons.chevron_down_square
+                                  : CupertinoIcons.chevron_up_square,
+                              size: 14,
+                              color: T3Colors.inkSecondary(context),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                _collapsedEngines.length ==
+                                        AgentEngineId.values.length
+                                    ? 'Mở rộng tất cả Agent'
+                                    : 'Thu gọn tất cả Agent',
+                                style: const TextStyle(fontSize: 12.5),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    PopupMenuItem<String>(
                       value: 'sync',
+                      height: 34,
                       child: Row(
                         children: [
-                          const Icon(CupertinoIcons.refresh, size: 14),
+                          Icon(
+                            CupertinoIcons.refresh,
+                            size: 14,
+                            color: T3Colors.inkSecondary(context),
+                          ),
                           const SizedBox(width: 8),
-                          Text('Đồng bộ tất cả (${mod}R)'),
+                          Expanded(
+                            child: Text(
+                              'Đồng bộ tất cả (${mod}R)',
+                              style: const TextStyle(fontSize: 12.5),
+                            ),
+                          ),
                         ],
                       ),
                     ),
-                    const PopupMenuDivider(),
-                    PopupMenuItem(
-                      value: 'engine_all',
+                    const PopupMenuDivider(height: 8),
+                    PopupMenuItem<String>(
+                      enabled: false,
+                      height: 24,
                       child: Text(
-                        '${activeEngine == null ? "✓ " : ""}Tất cả Engine (${st.sessions.length})',
+                        'LỌC THEO AGENT',
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.6,
+                          color: T3Colors.inkMuted(context),
+                        ),
+                      ),
+                    ),
+                    PopupMenuItem<String>(
+                      value: 'engine_all',
+                      height: 34,
+                      child: Row(
+                        children: [
+                          Icon(
+                            activeEngine == null
+                                ? CupertinoIcons.checkmark_alt
+                                : CupertinoIcons.layers,
+                            size: 14,
+                            color: activeEngine == null
+                                ? accent
+                                : T3Colors.inkSecondary(context),
+                          ),
+                          const SizedBox(width: 8),
+                          const Expanded(
+                            child: Text(
+                              'Tất cả Agent',
+                              style: TextStyle(fontSize: 12.5),
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 1.5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: T3Colors.elevated(context),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              '${st.sessions.length}',
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w600,
+                                fontFeatures: T3Colors.tabularDigits,
+                                color: T3Colors.inkSecondary(context),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                     for (final engId in AgentEngineId.values)
-                      PopupMenuItem(
+                      PopupMenuItem<String>(
                         value: 'engine_${engId.name}',
-                        child: Text(
-                          '${activeEngine == engId ? "✓ " : ""}${engId.shortLabel} (${st.sessionsFor(engId).length})',
+                        height: 34,
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 8,
+                              height: 8,
+                              margin: const EdgeInsets.symmetric(horizontal: 3),
+                              decoration: BoxDecoration(
+                                color: T3Colors.engineBadgeColor(
+                                  context,
+                                  engId,
+                                ),
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                engId.displayName,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: activeEngine == engId
+                                      ? FontWeight.w600
+                                      : FontWeight.w400,
+                                  color: activeEngine == engId
+                                      ? accent
+                                      : T3Colors.ink(context),
+                                ),
+                              ),
+                            ),
+                            if (activeEngine == engId) ...[
+                              Icon(
+                                CupertinoIcons.checkmark_alt,
+                                size: 13,
+                                color: accent,
+                              ),
+                              const SizedBox(width: 6),
+                            ],
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 1.5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: T3Colors.elevated(context),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                '${st.sessionsFor(engId).length}',
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w600,
+                                  fontFeatures: T3Colors.tabularDigits,
+                                  color: T3Colors.inkSecondary(context),
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                   ],
@@ -1340,6 +1549,42 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
               ],
             ),
           ),
+
+          // 3b. 1-Tap 4-Agent Filter Strip (all 5 chips fit cleanly without horizontal scroll)
+          if (showThreads)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+              child: Row(
+                children: [
+                  _EngineFilterChip(
+                    label: 'Tất cả',
+                    count: st.sessions.length,
+                    selected: activeEngine == null,
+                    dotColor: null,
+                    onTap: () => st.setThreadEngineFilter(null),
+                  ),
+                  const SizedBox(width: 4),
+                  for (final engId in AgentEngineId.values) ...[
+                    _EngineFilterChip(
+                      label: switch (engId) {
+                        AgentEngineId.hq => 'HQ',
+                        AgentEngineId.antigravity => 'AGY',
+                        AgentEngineId.hermes => 'Hermes',
+                        AgentEngineId.harness => 'Harness',
+                      },
+                      count: st.sessionsFor(engId).length,
+                      selected: activeEngine == engId,
+                      dotColor: T3Colors.engineBadgeColor(context, engId),
+                      onTap: () => st.setThreadEngineFilter(
+                        activeEngine == engId ? null : engId,
+                      ),
+                    ),
+                    if (engId != AgentEngineId.values.last)
+                      const SizedBox(width: 4),
+                  ],
+                ],
+              ),
+            ),
 
           if (!st.isConnected)
             Padding(
@@ -1468,36 +1713,207 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                       ],
                       if (showThreads && flatItems.isNotEmpty) ...[
                         if (!_groupByProject)
-                          for (final bucket in timeBuckets) ...[
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(10, 8, 8, 4),
-                              child: Text(
-                                bucket.$1,
-                                style: TextStyle(
-                                  fontSize: 10.5,
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: 0.65,
-                                  color: T3Colors.inkMuted(context),
-                                ),
-                              ),
-                            ),
-                            for (final s in bucket.$2)
-                              _DesktopSessionTile(
-                                session: s,
-                                isActive:
-                                    _section == _DesktopNavSection.threads &&
-                                        st.activeSession?.sessionId ==
-                                            s.sessionId,
-                                showProject: true,
-                                onTap: () {
-                                  setState(
-                                    () => _section = _DesktopNavSection.threads,
-                                  );
-                                  unawaited(st.openSession(s));
-                                },
-                                onDelete: () => st.deleteSession(s),
-                              ),
-                          ]
+                          for (final engId in AgentEngineId.values)
+                            Builder(
+                              builder: (_) {
+                                if (activeEngine != null &&
+                                    activeEngine != engId) {
+                                  return const SizedBox.shrink();
+                                }
+                                final engineSessions = flatItems
+                                    .where((s) => s.engine == engId)
+                                    .toList();
+                                if (engineSessions.isEmpty) {
+                                  return const SizedBox.shrink();
+                                }
+                                final collapsed =
+                                    _collapsedEngines.contains(engId);
+                                final expandedAll =
+                                    _expandedEngineHistory.contains(engId) ||
+                                        activeEngine == engId ||
+                                        _query.isNotEmpty;
+                                const int defaultLimit = 5;
+                                final visibleCount = expandedAll
+                                    ? engineSessions.length
+                                    : engineSessions.length
+                                        .clamp(0, defaultLimit);
+                                final hasRunning = engineSessions
+                                    .any((s) => s.status == 'running');
+                                final engColor = T3Colors.engineBadgeColor(
+                                  context,
+                                  engId,
+                                );
+
+                                return Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    Padding(
+                                      padding: const EdgeInsets.fromLTRB(
+                                        4,
+                                        6,
+                                        2,
+                                        2,
+                                      ),
+                                      child: InkWell(
+                                        borderRadius: BorderRadius.circular(8),
+                                        onTap: () {
+                                          setState(() {
+                                            if (collapsed) {
+                                              _collapsedEngines.remove(engId);
+                                            } else {
+                                              _collapsedEngines.add(engId);
+                                            }
+                                          });
+                                        },
+                                        child: Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 6,
+                                            vertical: 5,
+                                          ),
+                                          child: Row(
+                                            children: [
+                                              Icon(
+                                                collapsed
+                                                    ? CupertinoIcons
+                                                        .chevron_right
+                                                    : CupertinoIcons
+                                                        .chevron_down,
+                                                size: 11,
+                                                color: T3Colors.inkMuted(
+                                                  context,
+                                                ),
+                                              ),
+                                              const SizedBox(width: 6),
+                                              Container(
+                                                width: 7,
+                                                height: 7,
+                                                decoration: BoxDecoration(
+                                                  color: engColor,
+                                                  shape: BoxShape.circle,
+                                                ),
+                                              ),
+                                              const SizedBox(width: 6),
+                                              Expanded(
+                                                child: Text(
+                                                  engId.displayName,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                    fontSize: 12,
+                                                    fontWeight: FontWeight.w600,
+                                                    color: T3Colors.ink(
+                                                      context,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                              if (hasRunning) ...[
+                                                Icon(
+                                                  CupertinoIcons.bolt_fill,
+                                                  size: 10.5,
+                                                  color: T3Colors.amberOf(
+                                                    context,
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 5),
+                                              ],
+                                              Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                  horizontal: 6,
+                                                  vertical: 1,
+                                                ),
+                                                decoration: BoxDecoration(
+                                                  color: T3Colors.elevated(
+                                                    context,
+                                                  ),
+                                                  borderRadius:
+                                                      BorderRadius.circular(
+                                                    999,
+                                                  ),
+                                                ),
+                                                child: Text(
+                                                  '${engineSessions.length}',
+                                                  style: TextStyle(
+                                                    fontSize: 10.5,
+                                                    fontWeight: FontWeight.w600,
+                                                    fontFeatures:
+                                                        T3Colors.tabularDigits,
+                                                    color:
+                                                        T3Colors.inkSecondary(
+                                                      context,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    if (!collapsed) ...[
+                                      for (var i = 0; i < visibleCount; i++)
+                                        _DesktopSessionTile(
+                                          session: engineSessions[i],
+                                          isActive: _section ==
+                                                  _DesktopNavSection.threads &&
+                                              st.activeSession?.sessionId ==
+                                                  engineSessions[i].sessionId,
+                                          showProject: true,
+                                          showEngineInSubtitle: false,
+                                          onTap: () {
+                                            setState(
+                                              () => _section =
+                                                  _DesktopNavSection.threads,
+                                            );
+                                            unawaited(
+                                              st.openSession(engineSessions[i]),
+                                            );
+                                          },
+                                          onDelete: () => st.deleteSession(
+                                            engineSessions[i],
+                                          ),
+                                        ),
+                                      if (!expandedAll &&
+                                          engineSessions.length > defaultLimit)
+                                        Padding(
+                                          padding: const EdgeInsets.fromLTRB(
+                                            22,
+                                            2,
+                                            8,
+                                            4,
+                                          ),
+                                          child: InkWell(
+                                            borderRadius:
+                                                BorderRadius.circular(7),
+                                            onTap: () => setState(
+                                              () => _expandedEngineHistory
+                                                  .add(engId),
+                                            ),
+                                            child: Padding(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                horizontal: 6,
+                                                vertical: 4,
+                                              ),
+                                              child: Text(
+                                                'Xem thêm ${engineSessions.length - defaultLimit} phiên…',
+                                                style: TextStyle(
+                                                  fontSize: 11.5,
+                                                  fontWeight: FontWeight.w500,
+                                                  color: accent,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  ],
+                                );
+                              },
+                            )
                         else
                           for (final group in projectGroups) ...[
                             Builder(
@@ -2026,11 +2442,82 @@ class _SidebarNavRowState extends State<_SidebarNavRow> {
   }
 }
 
+class _EngineFilterChip extends StatelessWidget {
+  const _EngineFilterChip({
+    required this.label,
+    required this.count,
+    required this.selected,
+    required this.dotColor,
+    required this.onTap,
+  });
+
+  final String label;
+  final int count;
+  final bool selected;
+  final Color? dotColor;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = T3Colors.accent(context);
+    return Expanded(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(999),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+          decoration: BoxDecoration(
+            color: selected
+                ? T3Colors.activeWash(context)
+                : T3Colors.elevated(context),
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(
+              color: selected
+                  ? accent.withValues(alpha: 0.45)
+                  : Colors.transparent,
+              width: 0.75,
+            ),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              if (dotColor != null) ...[
+                Container(
+                  width: 5,
+                  height: 5,
+                  decoration: BoxDecoration(
+                    color: dotColor,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                const SizedBox(width: 3),
+              ],
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                    color: selected ? accent : T3Colors.inkSecondary(context),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _DesktopSessionTile extends StatefulWidget {
   const _DesktopSessionTile({
     required this.session,
     required this.isActive,
     required this.showProject,
+    this.showEngineInSubtitle = true,
     required this.onTap,
     required this.onDelete,
   });
@@ -2038,6 +2525,7 @@ class _DesktopSessionTile extends StatefulWidget {
   final AgentSessionSummary session;
   final bool isActive;
   final bool showProject;
+  final bool showEngineInSubtitle;
   final VoidCallback onTap;
   final VoidCallback onDelete;
 
@@ -2054,8 +2542,11 @@ class _DesktopSessionTileState extends State<_DesktopSessionTile> {
     final running = s.status == 'running';
     final rel = T3Colors.relativeTime(s.updatedAt);
     final accent = T3Colors.accent(context);
+    final engColor = T3Colors.engineBadgeColor(context, s.engine);
     final subtitle = widget.showProject
-        ? '${s.projectLabel} · ${s.engine.shortLabel}'
+        ? (widget.showEngineInSubtitle
+            ? '${s.projectLabel} · ${s.engine.shortLabel}'
+            : s.projectLabel)
         : s.engine.displayName;
 
     return MouseRegion(
@@ -2066,7 +2557,7 @@ class _DesktopSessionTileState extends State<_DesktopSessionTile> {
         onTap: widget.onTap,
         child: Container(
           margin: const EdgeInsets.symmetric(vertical: 1.5),
-          padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
+          padding: const EdgeInsets.fromLTRB(8, 7, 8, 7),
           decoration: BoxDecoration(
             color: widget.isActive
                 ? T3Colors.activeWash(context)
@@ -2077,10 +2568,14 @@ class _DesktopSessionTileState extends State<_DesktopSessionTile> {
             children: [
               Container(
                 width: 3,
-                height: 28,
+                height: 26,
                 margin: const EdgeInsets.only(right: 8),
                 decoration: BoxDecoration(
-                  color: widget.isActive ? accent : Colors.transparent,
+                  color: widget.isActive
+                      ? accent
+                      : (widget.showEngineInSubtitle
+                          ? engColor.withValues(alpha: 0.55)
+                          : Colors.transparent),
                   borderRadius: BorderRadius.circular(99),
                 ),
               ),
