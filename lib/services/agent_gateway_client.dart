@@ -511,6 +511,21 @@ class AgentGatewayClient {
     }
   }
 
+  Future<Map<String, Map<String, dynamic>>> fetchStudioAgentsHealth({bool force = false}) async {
+    try {
+      final d = await _getJson('/v1/studio/agents/health${force ? '?force=true' : ''}');
+      final raw = d['health'];
+      if (raw is Map) {
+        return raw.map(
+          (k, v) => MapEntry(k.toString(), Map<String, dynamic>.from(v as Map)),
+        );
+      }
+      return const {};
+    } catch (_) {
+      return const {};
+    }
+  }
+
   Future<Map<String, dynamic>> createStudioAgent(Map<String, dynamic> body) =>
       _postJson('/v1/studio/agents', body: body);
 
@@ -541,9 +556,52 @@ class AgentGatewayClient {
         body: {'text': text},
       );
 
+  Future<void> stopAgentGroup(String groupId) async {
+    await _postJson('/v1/studio/agent-groups/${Uri.encodeComponent(groupId)}/stop');
+  }
+
+  Future<void> retryAgentGroupMember(String groupId, String agentId) async {
+    await _postJson(
+      '/v1/studio/agent-groups/${Uri.encodeComponent(groupId)}/retry/${Uri.encodeComponent(agentId)}',
+    );
+  }
+
+  Future<Map<String, dynamic>> fetchAgentGroupMemberLogs(String groupId, String agentId) async {
+    try {
+      return await _getJson(
+        '/v1/studio/agent-groups/${Uri.encodeComponent(groupId)}/logs/${Uri.encodeComponent(agentId)}',
+      );
+    } catch (_) {
+      return const {'events': []};
+    }
+  }
+
   Future<void> deleteAgentGroup(String groupId) async {
     await _deleteJson('/v1/studio/agent-groups/${Uri.encodeComponent(groupId)}');
   }
+
+  Future<Map<String, dynamic>> importLegacyGroupRoom(String roomId) =>
+      _postJson('/v1/studio/agent-groups/import-room/${Uri.encodeComponent(roomId)}');
+
+  Future<Map<String, dynamic>> approveAgentGroupPlan(
+    String groupId, {
+    List<Map<String, dynamic>>? assignments,
+  }) =>
+      _postJson(
+        '/v1/studio/agent-groups/${Uri.encodeComponent(groupId)}/plan/approve',
+        body: {
+          if (assignments != null) 'assignments': assignments,
+        },
+      );
+
+  Future<Map<String, dynamic>> rejectAgentGroupPlan(
+    String groupId, {
+    String reason = '',
+  }) =>
+      _postJson(
+        '/v1/studio/agent-groups/${Uri.encodeComponent(groupId)}/plan/reject',
+        body: {'reason': reason},
+      );
 
   Future<List<Map<String, dynamic>>> fetchStudioConnections() async {
     try {
@@ -568,6 +626,14 @@ class AgentGatewayClient {
 
   Future<Map<String, dynamic>> saveStudioRoutine(Map<String, dynamic> body) =>
       _postJson('/v1/studio/routines', body: body);
+
+  Future<Map<String, dynamic>?> fetchStudioFlowSnapshot() async {
+    try {
+      return await _getJson('/v1/studio/flow/snapshot');
+    } catch (_) {
+      return null;
+    }
+  }
 
   Future<void> deleteStudioRoutine(String routineId, {String source = 'hq'}) async {
     await _deleteJson('/v1/studio/routines/${Uri.encodeComponent(routineId)}?source=$source');
@@ -1360,31 +1426,45 @@ class AgentGatewayClient {
     AgentSyncProfile syncProfile,
     List<AgentRelayMachine> machines,
   })?> fetchAccountMe() async {
-    try {
-      final resp = await _http
-          .get(_buildHubUri('/v1/auth/me'), headers: _headers())
-          .timeout(const Duration(seconds: 10));
-      if (resp.statusCode != 200) return null;
-      final data = jsonDecode(utf8.decode(resp.bodyBytes));
-      if (data is! Map<String, dynamic> || data['ok'] != true) return null;
-      final rawMachines = (data['machines'] as List?) ?? const [];
-      return (
-        user: AgentUserAccount.fromJson(
-          (data['user'] as Map?)?.cast<String, dynamic>() ?? const {},
-        ),
-        allowSelfRegister: data['allow_self_register'] != false,
-        syncProfile: AgentSyncProfile.fromJson(
-          (data['sync_profile'] as Map?)?.cast<String, dynamic>() ?? const {},
-        ),
-        machines: rawMachines
-            .whereType<Map<String, dynamic>>()
-            .map(AgentRelayMachine.fromJson)
-            .where((m) => m.machineId.isNotEmpty)
-            .toList(),
-      );
-    } catch (_) {
-      return null;
+    for (var attempt = 0; attempt < 2; attempt++) {
+      try {
+        final resp = await _http
+            .get(_buildHubUri('/v1/auth/me'), headers: _headers())
+            .timeout(const Duration(seconds: 15));
+        if (resp.statusCode == 502 || resp.statusCode == 503 || resp.statusCode == 504) {
+          if (attempt == 0) {
+            await Future<void>.delayed(const Duration(milliseconds: 600));
+            continue;
+          }
+          return null;
+        }
+        if (resp.statusCode != 200) return null;
+        final data = jsonDecode(utf8.decode(resp.bodyBytes));
+        if (data is! Map<String, dynamic> || data['ok'] != true) return null;
+        final rawMachines = (data['machines'] as List?) ?? const [];
+        return (
+          user: AgentUserAccount.fromJson(
+            (data['user'] as Map?)?.cast<String, dynamic>() ?? const {},
+          ),
+          allowSelfRegister: data['allow_self_register'] != false,
+          syncProfile: AgentSyncProfile.fromJson(
+            (data['sync_profile'] as Map?)?.cast<String, dynamic>() ?? const {},
+          ),
+          machines: rawMachines
+              .whereType<Map<String, dynamic>>()
+              .map(AgentRelayMachine.fromJson)
+              .where((m) => m.machineId.isNotEmpty)
+              .toList(),
+        );
+      } catch (_) {
+        if (attempt == 0) {
+          await Future<void>.delayed(const Duration(milliseconds: 600));
+          continue;
+        }
+        return null;
+      }
     }
+    return null;
   }
 
   Future<void> logoutAccount() async {

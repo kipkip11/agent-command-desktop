@@ -645,6 +645,7 @@ class AgentAttachment {
     this.sizeBytes = 0,
     this.isImage = false,
     this.localPath,
+    this.url = '',
   });
 
   final String attachmentId;
@@ -654,6 +655,7 @@ class AgentAttachment {
   final int sizeBytes;
   final bool isImage;
   final String? localPath;
+  final String url;
 
   Map<String, dynamic> toJson() => {
         'attachment_id': attachmentId,
@@ -663,6 +665,7 @@ class AgentAttachment {
         'size_bytes': sizeBytes,
         'is_image': isImage,
         if (localPath != null) 'local_path': localPath,
+        if (url.isNotEmpty) 'url': url,
       };
 
   factory AgentAttachment.fromJson(Map<String, dynamic> json, {String? localPathOverride}) {
@@ -674,6 +677,7 @@ class AgentAttachment {
       sizeBytes: (json['size_bytes'] as num?)?.toInt() ?? 0,
       isImage: json['is_image'] == true,
       localPath: localPathOverride ?? json['local_path']?.toString(),
+      url: (json['url'] ?? '').toString(),
     );
   }
 }
@@ -1195,6 +1199,32 @@ class AgentAuthStatus {
   }
 }
 
+/// A user prompt queued while the agent is busy running a previous turn.
+class QueuedPrompt {
+  const QueuedPrompt({
+    required this.id,
+    required this.sessionId,
+    required this.text,
+    this.attachments = const [],
+    required this.createdAt,
+  });
+
+  final String id;
+  final String sessionId;
+  final String text;
+  final List<AgentPendingAttachment> attachments;
+  final DateTime createdAt;
+
+  String get displayLabel {
+    final trimmed = text.trim();
+    if (trimmed.isNotEmpty) return trimmed;
+    if (attachments.isNotEmpty) {
+      return 'Đính kèm ${attachments.length} tệp';
+    }
+    return '(Trống)';
+  }
+}
+
 class AgentUserAccount {
   const AgentUserAccount({
     required this.userId,
@@ -1218,6 +1248,17 @@ class AgentUserAccount {
 
   bool get isAdmin => role == 'admin';
   bool get isUserSession => kind == 'user';
+
+  Map<String, dynamic> toJson() => {
+        'user_id': userId,
+        'username': username,
+        'display_name': displayName,
+        'role': role,
+        'kind': kind,
+        'is_active': isActive,
+        'device_count': deviceCount,
+        if (createdAt != null) 'created_at': createdAt,
+      };
 
   factory AgentUserAccount.fromJson(Map<String, dynamic> json) {
     final uname = (json['username'] ?? '').toString();

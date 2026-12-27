@@ -7,6 +7,8 @@ import 'package:agent_command_desktop/main.dart';
 import 'package:agent_command_desktop/models/agent_models.dart';
 import 'package:agent_command_desktop/services/agent_state.dart';
 import 'package:agent_command_desktop/services/desktop_update_service.dart';
+import 'package:agent_command_desktop/widgets/chat_timeline.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -93,62 +95,65 @@ HOST_DISPLAY_NAME="Mac mini Pro"
         );
         await tester.pump();
 
-        // Outer Navigation Rail Tabs + Right Inspector
-        expect(find.text('Phiên'), findsOneWidget);
-        expect(find.text('Agent & Group'), findsOneWidget);
-        expect(find.text('Nhóm AI'), findsOneWidget);
-        expect(find.text('Kho Studio'), findsOneWidget);
-        expect(find.text('Kết nối'), findsOneWidget);
-        expect(find.text('Lịch trình'), findsOneWidget);
-        expect(find.text('Giọng nói'), findsOneWidget);
-        expect(find.text('Máy chủ'), findsWidgets);
+        // Unified macOS Source List Sidebar (no 52px rail):
+        // Conversation filters + 3 clean Studio rows.
+        expect(find.text('Tất cả'), findsOneWidget);
+        expect(find.text('1-1'), findsOneWidget);
+        expect(find.text('Nhóm'), findsOneWidget);
+        expect(find.bySemanticsLabel('Kho & Kết nối'), findsOneWidget);
+        expect(find.bySemanticsLabel('Tự động hóa'), findsOneWidget);
+        expect(find.bySemanticsLabel('Máy chủ & Cài đặt'), findsOneWidget);
+        expect(find.text('Ngữ cảnh'), findsNothing);
+        expect(tester.takeException(), isNull);
+
+        // Toggle Inspector overlay open cleanly on demand
+        await tester.tap(find.byIcon(CupertinoIcons.sidebar_right).first);
+        await tester.pump(const Duration(milliseconds: 200));
         expect(find.text('Ngữ cảnh'), findsOneWidget);
         expect(find.text('Trình duyệt'), findsOneWidget);
         expect(find.text('Bộ nhớ'), findsOneWidget);
         expect(tester.takeException(), isNull);
 
-        // Tap outer tabs: Kho Studio (only 3 asset tabs), Agent & Group, Link, Lịch trình
-        await tester.tap(find.text('Kho Studio'));
+        // Close inspector again before switching sections
+        await prefs.setInspectorVisible(false);
+        await tester.pump(const Duration(milliseconds: 200));
+
+        // Switch to Kho & Kết nối (unified 5-tab Studio Hub)
+        await tester.tap(find.bySemanticsLabel('Kho & Kết nối'));
         await tester.pump(const Duration(milliseconds: 200));
         expect(find.text('Kho Studio · Skills, Plugins & Kho Repo'), findsOneWidget);
         expect(find.text('Skills'), findsOneWidget);
         expect(find.text('Plugins'), findsOneWidget);
         expect(find.text('Kho Repo'), findsOneWidget);
+        expect(find.text('Kết nối'), findsOneWidget);
+        expect(find.text('Agent Hub'), findsOneWidget);
         expect(tester.takeException(), isNull);
 
-        await tester.tap(find.text('Agent & Group'));
+        // Switch to Tự động hóa (Sơ đồ luồng + Lịch trình)
+        await tester.tap(find.bySemanticsLabel('Tự động hóa'));
         await tester.pump(const Duration(milliseconds: 200));
-        expect(find.text('Agent & Group · Điều phối Đa Agent'), findsOneWidget);
+        expect(find.text('Sơ đồ luồng'), findsOneWidget);
+        expect(find.text('Lịch trình'), findsWidgets);
         expect(tester.takeException(), isNull);
 
-        await tester.tap(find.text('Kết nối'));
-        await tester.pump(const Duration(milliseconds: 200));
-        expect(find.text('Link · Kết nối Hợp nhất'), findsOneWidget);
-        expect(tester.takeException(), isNull);
-
-        await tester.tap(find.text('Lịch trình'));
+        await tester.tap(find.text('Lịch trình').first);
         await tester.pump(const Duration(milliseconds: 200));
         expect(find.text('Lịch trình · Tự động hóa (Routines)'), findsOneWidget);
         expect(tester.takeException(), isNull);
 
-        // Switch to Unified Nhóm AI workspace -> full-canvas Group View + Group Inspector (NO popup!)
-        await tester.tap(find.text('Nhóm AI'));
+        // Switch to Nhóm filter in Unified Sidebar
+        await tester.tap(find.text('Nhóm'));
         await tester.pump(const Duration(milliseconds: 200));
-        expect(find.text('DANH SÁCH NHÓM'), findsOneWidget);
-        expect(find.text('Thông tin Nhóm AI'), findsOneWidget);
         expect(tester.takeException(), isNull);
 
         // Resize down to minimum desktop window dimensions and switch to dark mode
         await prefs.setThemeMode(ThemeMode.dark);
         tester.view.physicalSize = const Size(900, 620);
         await tester.pump(const Duration(milliseconds: 200));
-
-        // Inspector auto-hides gracefully on narrow desktop widths
-        expect(find.text('Thông tin Nhóm AI'), findsNothing);
         expect(tester.takeException(), isNull);
 
-        // Switch to Settings & Hosts view via Navigation Rail and confirm zero overflow
-        await tester.tap(find.text('Máy chủ').first);
+        // Switch to Máy chủ & Cài đặt and confirm zero overflow
+        await tester.tap(find.bySemanticsLabel('Máy chủ & Cài đặt'));
         await tester.pump(const Duration(milliseconds: 200));
         expect(find.text('Máy chủ & Cài đặt Desktop'), findsOneWidget);
         expect(tester.takeException(), isNull);
@@ -173,13 +178,31 @@ HOST_DISPLAY_NAME="Mac mini Pro"
       );
       await tester.pump();
 
-      final shortcutLabel = Platform.isMacOS ? '⌘K' : 'Ctrl+K';
-      await tester.tap(find.text(shortcutLabel).first);
+      final mod = Platform.isMacOS ? '⌘' : 'Ctrl+';
+      await tester.tap(find.text('${mod}K'));
       await tester.pump(const Duration(milliseconds: 200));
 
       expect(find.text('LỆNH NHANH'), findsOneWidget);
       expect(find.text('Mở Nhóm AI đa máy'), findsOneWidget);
       expect(tester.takeException(), isNull);
+    });
+
+    test('groupTimelineEntries collapses consecutive tool steps into Activity Strip', () {
+      final items = [
+        AgentTimelineItem(id: 'u1', role: AgentTimelineRole.user, content: 'Fix UI'),
+        AgentTimelineItem(id: 't1', role: AgentTimelineRole.tool, title: 'read_file', content: 'ok', status: 'completed'),
+        AgentTimelineItem(id: 't2', role: AgentTimelineRole.tool, title: 'edit_file', content: 'ok', status: 'completed'),
+        AgentTimelineItem(id: 't3', role: AgentTimelineRole.tool, title: 'flutter test', content: '', status: 'running'),
+        AgentTimelineItem(id: 'a1', role: AgentTimelineRole.assistant, content: 'Done!'),
+        AgentTimelineItem(id: 't4', role: AgentTimelineRole.tool, title: 'git status', content: 'clean', status: 'completed'),
+      ];
+      final grouped = groupTimelineEntries(items);
+      expect(grouped.length, 4);
+      expect(grouped[0], isA<SingleTimelineEntry>());
+      expect(grouped[1], isA<ToolGroupTimelineEntry>());
+      expect((grouped[1] as ToolGroupTimelineEntry).items.length, 3);
+      expect(grouped[2], isA<SingleTimelineEntry>());
+      expect(grouped[3], isA<SingleTimelineEntry>());
     });
 
     test('kDesktopAppVersion matches pubspec.yaml version (prevents update loops)', () {

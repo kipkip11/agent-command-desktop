@@ -11,6 +11,342 @@ import 'package:markdown/markdown.dart' as md;
 import '../models/agent_models.dart';
 import 't3_theme.dart';
 
+/// Groups consecutive tool execution items into a single compact Activity Strip
+/// so long multi-tool runs never bury the AI's actual answer.
+sealed class TimelineRenderEntry {
+  const TimelineRenderEntry();
+}
+
+class SingleTimelineEntry extends TimelineRenderEntry {
+  const SingleTimelineEntry(this.item);
+  final AgentTimelineItem item;
+}
+
+class ToolGroupTimelineEntry extends TimelineRenderEntry {
+  const ToolGroupTimelineEntry(this.items);
+  final List<AgentTimelineItem> items;
+}
+
+List<TimelineRenderEntry> groupTimelineEntries(List<AgentTimelineItem> items) {
+  final out = <TimelineRenderEntry>[];
+  var toolBuf = <AgentTimelineItem>[];
+
+  void flushTools() {
+    if (toolBuf.isEmpty) return;
+    if (toolBuf.length == 1) {
+      out.add(SingleTimelineEntry(toolBuf.first));
+    } else {
+      out.add(ToolGroupTimelineEntry(List<AgentTimelineItem>.unmodifiable(toolBuf)));
+    }
+    toolBuf = <AgentTimelineItem>[];
+  }
+
+  for (final item in items) {
+    if (item.role == AgentTimelineRole.tool) {
+      toolBuf.add(item);
+    } else {
+      flushTools();
+      out.add(SingleTimelineEntry(item));
+    }
+  }
+  flushTools();
+  return out;
+}
+
+class ToolActivityGroupCard extends StatefulWidget {
+  const ToolActivityGroupCard({
+    super.key,
+    required this.items,
+    required this.accent,
+  });
+
+  final List<AgentTimelineItem> items;
+  final Color accent;
+
+  @override
+  State<ToolActivityGroupCard> createState() => _ToolActivityGroupCardState();
+}
+
+class _ToolActivityGroupCardState extends State<ToolActivityGroupCard> {
+  bool _expanded = false;
+  final Set<int> _expandedStepIndexes = <int>{};
+
+  @override
+  Widget build(BuildContext context) {
+    final items = widget.items;
+    final doneCount = items.where((t) => t.status == 'completed').length;
+    final errCount =
+        items.where((t) => t.status == 'error' || t.status == 'failed').length;
+    final runningItem = items
+        .where((t) =>
+            t.status != 'completed' &&
+            t.status != 'error' &&
+            t.status != 'failed')
+        .lastOrNull;
+    final isActive = runningItem != null;
+    final ink = T3Colors.ink(context);
+    final secondary = T3Colors.inkSecondary(context);
+    final muted = T3Colors.inkMuted(context);
+    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+
+    final statusColor = isActive
+        ? widget.accent
+        : (errCount > 0 ? T3Colors.amberOf(context) : T3Colors.greenOf(context));
+
+    final summaryTitle = isActive
+        ? (runningItem.title ?? 'Đang thực thi công cụ…')
+        : 'Nhật ký thực thi · ${items.length} bước';
+
+    return Container(
+      decoration: BoxDecoration(
+        color: T3Colors.surface(context),
+        borderRadius: BorderRadius.circular(11),
+        border: Border.all(
+          color: isActive
+              ? widget.accent.withValues(alpha: 0.32)
+              : T3Colors.border(context),
+          width: 0.75,
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          InkWell(
+            onTap: () => setState(() => _expanded = !_expanded),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+              child: Row(
+                children: [
+                  if (isActive && !reduceMotion)
+                    SizedBox(
+                      width: 12,
+                      height: 12,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 1.6,
+                        color: statusColor,
+                      ),
+                    )
+                  else
+                    Icon(
+                      isActive
+                          ? CupertinoIcons.bolt_fill
+                          : (errCount > 0
+                              ? CupertinoIcons.exclamationmark_circle_fill
+                              : CupertinoIcons.checkmark_circle_fill),
+                      size: 13.5,
+                      color: statusColor,
+                    ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      summaryTitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12.2,
+                        fontWeight: FontWeight.w600,
+                        color: ink,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  if (doneCount > 0)
+                    _MiniStepPill(
+                      text: '$doneCount xong',
+                      color: T3Colors.greenOf(context),
+                    ),
+                  if (errCount > 0) ...[
+                    const SizedBox(width: 4),
+                    _MiniStepPill(
+                      text: '$errCount lỗi',
+                      color: T3Colors.redOf(context),
+                    ),
+                  ],
+                  if (isActive) ...[
+                    const SizedBox(width: 4),
+                    _MiniStepPill(
+                      text: '${doneCount + errCount}/${items.length}',
+                      color: widget.accent,
+                    ),
+                  ],
+                  const SizedBox(width: 6),
+                  Icon(
+                    _expanded
+                        ? CupertinoIcons.chevron_up
+                        : CupertinoIcons.chevron_down,
+                    size: 12,
+                    color: muted,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (_expanded) ...[
+            Divider(height: 1, color: T3Colors.border(context)),
+            for (var i = 0; i < items.length; i++) ...[
+              if (i > 0)
+                Divider(
+                  height: 1,
+                  indent: 30,
+                  color: T3Colors.border(context).withValues(alpha: 0.6),
+                ),
+              _CompactToolStepRow(
+                item: items[i],
+                expanded: _expandedStepIndexes.contains(i),
+                accent: widget.accent,
+                secondary: secondary,
+                ink: ink,
+                muted: muted,
+                onToggle: items[i].content.trim().isEmpty
+                    ? null
+                    : () => setState(() {
+                          if (!_expandedStepIndexes.remove(i)) {
+                            _expandedStepIndexes.add(i);
+                          }
+                        }),
+              ),
+            ],
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _MiniStepPill extends StatelessWidget {
+  const _MiniStepPill({required this.text, required this.color});
+  final String text;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.13),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(
+          fontSize: 10.5,
+          fontWeight: FontWeight.w600,
+          fontFeatures: T3Colors.tabularDigits,
+          color: color,
+        ),
+      ),
+    );
+  }
+}
+
+class _CompactToolStepRow extends StatelessWidget {
+  const _CompactToolStepRow({
+    required this.item,
+    required this.expanded,
+    required this.accent,
+    required this.ink,
+    required this.secondary,
+    required this.muted,
+    this.onToggle,
+  });
+
+  final AgentTimelineItem item;
+  final bool expanded;
+  final Color accent;
+  final Color ink;
+  final Color secondary;
+  final Color muted;
+  final VoidCallback? onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    final done = item.status == 'completed';
+    final err = item.status == 'error' || item.status == 'failed';
+    final color = err
+        ? T3Colors.redOf(context)
+        : (done ? T3Colors.greenOf(context) : accent);
+    final hasOutput = item.content.trim().isNotEmpty;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        InkWell(
+          onTap: onToggle,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+            child: Row(
+              children: [
+                if (!done && !err)
+                  SizedBox(
+                    width: 11,
+                    height: 11,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 1.5,
+                      color: color,
+                    ),
+                  )
+                else
+                  Icon(
+                    err
+                        ? CupertinoIcons.xmark_circle_fill
+                        : CupertinoIcons.checkmark_circle_fill,
+                    size: 12.5,
+                    color: color,
+                  ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    item.title ?? 'Thực thi công cụ',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                      color: secondary,
+                    ),
+                  ),
+                ),
+                if (hasOutput)
+                  Icon(
+                    expanded
+                        ? CupertinoIcons.chevron_up
+                        : CupertinoIcons.chevron_down,
+                    size: 11,
+                    color: muted,
+                  ),
+              ],
+            ),
+          ),
+        ),
+        if (hasOutput && expanded)
+          Container(
+            margin: const EdgeInsets.fromLTRB(30, 0, 10, 8),
+            padding: const EdgeInsets.all(9),
+            constraints: const BoxConstraints(maxHeight: 200),
+            decoration: BoxDecoration(
+              color: T3Colors.codeBg(context),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: T3Colors.border(context), width: 0.65),
+            ),
+            child: SingleChildScrollView(
+              child: SelectableText(
+                item.content.trim(),
+                style: TextStyle(
+                  fontSize: 11.5,
+                  height: 1.45,
+                  fontFamily: T3Colors.monoFontFamily,
+                  fontFamilyFallback: T3Colors.monoFontFallback,
+                  color: ink,
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
 class LiveAgentStatusBanner extends StatelessWidget {
   const LiveAgentStatusBanner({
     super.key,
@@ -96,11 +432,15 @@ class ChatTimelineBubble extends StatefulWidget {
     required this.item,
     required this.accent,
     this.streamTick,
+    this.baseUrl = '',
+    this.authToken = '',
   });
 
   final AgentTimelineItem item;
   final Color accent;
   final ValueListenable<int>? streamTick;
+  final String baseUrl;
+  final String authToken;
 
   @override
   State<ChatTimelineBubble> createState() => _ChatTimelineBubbleState();
@@ -181,6 +521,49 @@ class _ChatTimelineBubbleState extends State<ChatTimelineBubble> {
                                     width: 170,
                                     height: 118,
                                     fit: BoxFit.cover,
+                                  ),
+                                ),
+                              ),
+                            );
+                          }
+                          final remoteImgUrl = att.isImage
+                              ? _resolveRemoteImageUrl(
+                                  att.url.isNotEmpty ? att.url : att.path,
+                                  widget.baseUrl,
+                                )
+                              : null;
+                          if (remoteImgUrl != null && remoteImgUrl.isNotEmpty) {
+                            final headers = widget.authToken.isNotEmpty
+                                ? {'Authorization': 'Bearer ${widget.authToken}'}
+                                : const <String, String>{};
+                            return GestureDetector(
+                              onTap: () => _openNetworkImageLightbox(
+                                context,
+                                remoteImgUrl,
+                                headers,
+                                att.filename,
+                              ),
+                              child: MouseRegion(
+                                cursor: SystemMouseCursors.click,
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(12),
+                                  child: Image.network(
+                                    remoteImgUrl,
+                                    headers: headers,
+                                    width: 170,
+                                    height: 118,
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (_, __, ___) => Container(
+                                      width: 170,
+                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                      color: T3Colors.surface(context),
+                                      child: Text(
+                                        att.filename,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(fontSize: 11.5, color: muted),
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ),
@@ -336,6 +719,54 @@ class _ChatTimelineBubbleState extends State<ChatTimelineBubble> {
                   MarkdownBody(
                     data: item.content,
                     selectable: true,
+                    sizedImageBuilder: (config) {
+                      final raw = config.uri.toString();
+                      final resolved = _resolveRemoteImageUrl(raw, widget.baseUrl);
+                      if (resolved == null || resolved.isEmpty) {
+                        return const SizedBox.shrink();
+                      }
+                      final headers = (!raw.startsWith('http://') && !raw.startsWith('https://')) ||
+                              (widget.baseUrl.isNotEmpty && resolved.startsWith(widget.baseUrl.replaceAll(RegExp(r'/+$'), '')))
+                          ? (widget.authToken.isNotEmpty
+                              ? {'Authorization': 'Bearer ${widget.authToken}'}
+                              : const <String, String>{})
+                          : const <String, String>{};
+                      final label = (config.alt?.isNotEmpty == true)
+                          ? config.alt!
+                          : (config.title?.isNotEmpty == true ? config.title! : 'Ảnh từ Agent');
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 6),
+                        child: GestureDetector(
+                          onTap: () => _openNetworkImageLightbox(context, resolved, headers, label),
+                          child: MouseRegion(
+                            cursor: SystemMouseCursors.click,
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(12),
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(maxWidth: 540, maxHeight: 380),
+                                child: Image.network(
+                                  resolved,
+                                  headers: headers,
+                                  fit: BoxFit.contain,
+                                  errorBuilder: (_, __, ___) => Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                    decoration: BoxDecoration(
+                                      color: T3Colors.elevated(context),
+                                      borderRadius: BorderRadius.circular(8),
+                                      border: Border.all(color: T3Colors.border(context)),
+                                    ),
+                                    child: Text(
+                                      'Không tải được ảnh: $label',
+                                      style: TextStyle(fontSize: 12, color: muted),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    },
                     builders: {
                       'pre': _RichCodeBlockBuilder(),
                     },
@@ -477,9 +908,11 @@ class _ChatTimelineBubbleState extends State<ChatTimelineBubble> {
         }
 
         if (item.isStreaming && widget.streamTick != null) {
-          return ValueListenableBuilder<int>(
-            valueListenable: widget.streamTick!,
-            builder: (_, __, ___) => buildAssistantBody(),
+          return RepaintBoundary(
+            child: ValueListenableBuilder<int>(
+              valueListenable: widget.streamTick!,
+              builder: (_, __, ___) => buildAssistantBody(),
+            ),
           );
         }
         return buildAssistantBody();
@@ -902,6 +1335,79 @@ class InlineApprovalCard extends StatelessWidget {
       ),
     );
   }
+}
+
+String? _resolveRemoteImageUrl(String raw, String baseUrl) {
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty) return null;
+  if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+    return trimmed;
+  }
+  final cleanBase = baseUrl.trim().replaceAll(RegExp(r'/+$'), '');
+  if (cleanBase.isEmpty) return null;
+  if (trimmed.startsWith('/v1/')) {
+    return '$cleanBase$trimmed';
+  }
+  if (trimmed.startsWith('/') || (trimmed.length >= 2 && trimmed[1] == ':')) {
+    return '$cleanBase/v1/media/file?path=${Uri.encodeQueryComponent(trimmed)}';
+  }
+  return null;
+}
+
+void _openNetworkImageLightbox(
+  BuildContext context,
+  String url,
+  Map<String, String> headers,
+  String filename,
+) {
+  showDialog<void>(
+    context: context,
+    barrierColor: Colors.black.withValues(alpha: 0.86),
+    builder: (ctx) => Dialog(
+      backgroundColor: Colors.transparent,
+      insetPadding: const EdgeInsets.all(24),
+      child: Stack(
+        children: [
+          Center(
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(14),
+              child: InteractiveViewer(
+                minScale: 0.5,
+                maxScale: 4.0,
+                child: Image.network(url, headers: headers, fit: BoxFit.contain),
+              ),
+            ),
+          ),
+          Positioned(
+            top: 8,
+            left: 8,
+            right: 8,
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: Colors.black54,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    filename,
+                    style: const TextStyle(color: Colors.white, fontSize: 12),
+                  ),
+                ),
+                const Spacer(),
+                IconButton.filled(
+                  style: IconButton.styleFrom(backgroundColor: Colors.black54),
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  icon: const Icon(CupertinoIcons.xmark, color: Colors.white, size: 18),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 void _openImageLightbox(BuildContext context, File file, String filename) {

@@ -25,6 +25,7 @@ class T3Composer extends StatefulWidget {
     this.focusNode,
     this.voiceService,
     this.sendOnEnter = true,
+    this.liveStatusLabel = '',
   });
 
   final TextEditingController controller;
@@ -34,6 +35,7 @@ class T3Composer extends StatefulWidget {
   final FocusNode? focusNode;
   final AgentVoiceService? voiceService;
   final bool sendOnEnter;
+  final String liveStatusLabel;
 
   @override
   State<T3Composer> createState() => _T3ComposerState();
@@ -562,28 +564,261 @@ class _T3ComposerState extends State<T3Composer> {
         quotaBadge != null ? '$activeModelLabel • $quotaBadge' : activeModelLabel;
     final accent = T3Colors.accent(context);
     final onAccent = T3Colors.onAccent(context);
-    final isSteerMode = state.isRunning &&
-        activeEngine == AgentEngineId.hermes &&
-        state.pendingAttachments.isEmpty;
+    final isQueueMode = state.isRunning;
+    final queueItems = state.activeQueuedPrompts;
     final attachments = state.pendingAttachments;
     final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 40;
     final bottomSafe = MediaQuery.paddingOf(context).bottom;
 
+    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final showLiveStrip = widget.liveStatusLabel.isNotEmpty;
+
     return Padding(
       padding: EdgeInsets.fromLTRB(
-        20,
-        6,
-        20,
-        keyboardOpen ? 8 : (bottomSafe > 0 ? 10 : 14),
+        16,
+        2,
+        16,
+        keyboardOpen ? 6 : (bottomSafe > 0 ? 8 : 10),
       ),
       child: T3Colors.liquidGlass(
         context,
-        borderRadius: BorderRadius.circular(18),
-        padding: const EdgeInsets.fromLTRB(12, 8, 10, 8),
-        borderColor: _inputFocused ? accent.withValues(alpha: 0.50) : null,
+        borderRadius: BorderRadius.circular(14),
+        padding: EdgeInsets.zero,
+        borderColor: _inputFocused
+            ? accent.withValues(alpha: 0.52)
+            : (showLiveStrip ? accent.withValues(alpha: 0.34) : null),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            // Signature thin live-activity strip integrated right along the top edge of the Command Dock
+            if (showLiveStrip) ...[
+              if (!reduceMotion && state.isRunning)
+                SizedBox(
+                  height: 2,
+                  child: LinearProgressIndicator(
+                    backgroundColor: accent.withValues(alpha: 0.12),
+                    valueColor: AlwaysStoppedAnimation<Color>(accent),
+                  ),
+                ),
+              Container(
+                height: 26,
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: 0.08),
+                  border: Border(
+                    bottom: BorderSide(
+                      color: accent.withValues(alpha: 0.16),
+                      width: 0.65,
+                    ),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    if (reduceMotion)
+                      Icon(CupertinoIcons.sparkles, size: 11.5, color: accent)
+                    else
+                      SizedBox(
+                        width: 10,
+                        height: 10,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 1.5,
+                          color: accent,
+                        ),
+                      ),
+                    const SizedBox(width: 7),
+                    Expanded(
+                      child: Text(
+                        widget.liveStatusLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w500,
+                          color: T3Colors.ink(context),
+                        ),
+                      ),
+                    ),
+                    if (state.isRunning)
+                      InkWell(
+                        borderRadius: BorderRadius.circular(6),
+                        onTap: widget.onStop,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                CupertinoIcons.stop_fill,
+                                size: 9.5,
+                                color: T3Colors.redOf(context),
+                              ),
+                              const SizedBox(width: 3),
+                              Text(
+                                'Dừng',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: T3Colors.redOf(context),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 5, 8, 5),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+            if (queueItems.isNotEmpty)
+              Container(
+                margin: const EdgeInsets.only(bottom: 6),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                decoration: BoxDecoration(
+                  color: T3Colors.elevated(context).withValues(alpha: 0.85),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: accent.withValues(alpha: 0.28),
+                    width: 0.75,
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          CupertinoIcons.list_bullet_indent,
+                          size: 13,
+                          color: accent,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            state.isPromptQueuePaused
+                                ? 'Hàng chờ tạm dừng (${queueItems.length})'
+                                : 'Hàng chờ tự chạy tiếp (${queueItems.length})',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: T3Colors.ink(context),
+                            ),
+                          ),
+                        ),
+                        if (state.isPromptQueuePaused && !state.isRunning)
+                          TextButton(
+                            style: TextButton.styleFrom(
+                              minimumSize: const Size(0, 22),
+                              padding: const EdgeInsets.symmetric(horizontal: 7),
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            onPressed: state.resumePromptQueue,
+                            child: Text(
+                              'Chạy tiếp',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: accent,
+                              ),
+                            ),
+                          ),
+                        TextButton(
+                          style: TextButton.styleFrom(
+                            minimumSize: const Size(0, 22),
+                            padding: const EdgeInsets.symmetric(horizontal: 6),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          onPressed: state.clearQueuedPrompts,
+                          child: Text(
+                            'Xóa hết',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: T3Colors.inkMuted(context),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    for (var i = 0; i < queueItems.length; i++)
+                      Padding(
+                        padding: EdgeInsets.only(top: i == 0 ? 0 : 4),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 18,
+                              height: 18,
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: accent.withValues(alpha: 0.14),
+                                borderRadius: BorderRadius.circular(5),
+                              ),
+                              child: Text(
+                                '${i + 1}',
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: accent,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 7),
+                            Expanded(
+                              child: Text(
+                                queueItems[i].displayLabel,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: T3Colors.ink(context),
+                                ),
+                              ),
+                            ),
+                            if (!state.isRunning)
+                              Tooltip(
+                                message: 'Gửi ngay',
+                                child: InkWell(
+                                  borderRadius: BorderRadius.circular(5),
+                                  onTap: () => state.sendQueuedPromptNow(queueItems[i].id),
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(3),
+                                    child: Icon(
+                                      CupertinoIcons.play_fill,
+                                      size: 11,
+                                      color: accent,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            Tooltip(
+                              message: 'Xóa khỏi hàng chờ',
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(5),
+                                onTap: () => state.removeQueuedPrompt(queueItems[i].id),
+                                child: Padding(
+                                  padding: const EdgeInsets.all(3),
+                                  child: Icon(
+                                    CupertinoIcons.xmark,
+                                    size: 11.5,
+                                    color: T3Colors.inkMuted(context),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
             if (attachments.isNotEmpty)
               SizedBox(
                 height: 62,
@@ -712,7 +947,7 @@ class _T3ComposerState extends State<T3Composer> {
                   controller: widget.controller,
                   focusNode: widget.focusNode,
                   minLines: 1,
-                  maxLines: keyboardOpen ? 4 : 7,
+                  maxLines: keyboardOpen ? 3 : 5,
                   keyboardType: TextInputType.multiline,
                   textInputAction: TextInputAction.newline,
                   contextMenuBuilder: (ctx, editableTextState) {
@@ -750,8 +985,8 @@ class _T3ComposerState extends State<T3Composer> {
                     contentPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
                     hintText: _voice.isListening
                         ? 'Đang nghe… nói yêu cầu cho Agent'
-                        : (isSteerMode
-                            ? 'Điều hướng Hermes đang chạy…'
+                        : (isQueueMode
+                            ? 'Nhập yêu cầu tiếp theo — sẽ tự thêm vào hàng chờ…'
                             : (attachments.isNotEmpty
                                 ? 'Thêm ghi chú hoặc nhấn Enter để gửi tệp…'
                                 : (widget.sendOnEnter
@@ -765,13 +1000,13 @@ class _T3ComposerState extends State<T3Composer> {
                 ),
               ),
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 3),
             Row(
               children: [
-                // Attach image / file button (Desktop 34x34 pt control)
+                // Attach image / file button (Desktop 30x30 pt control)
                 SizedBox(
-                  width: 34,
-                  height: 34,
+                  width: 30,
+                  height: 30,
                   child: IconButton(
                     padding: EdgeInsets.zero,
                     tooltip: 'Đính kèm ảnh hoặc file',
@@ -809,9 +1044,9 @@ class _T3ComposerState extends State<T3Composer> {
                           );
                         },
                         child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 215, minHeight: 34),
+                          constraints: const BoxConstraints(maxWidth: 205, minHeight: 30),
                           child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
@@ -857,10 +1092,10 @@ class _T3ComposerState extends State<T3Composer> {
                           accent: accent,
                         ),
                         child: Container(
-                          constraints: const BoxConstraints(minHeight: 34),
+                          constraints: const BoxConstraints(minHeight: 30),
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 6,
+                            horizontal: 9,
+                            vertical: 5,
                           ),
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
@@ -912,8 +1147,8 @@ class _T3ComposerState extends State<T3Composer> {
                         )
                         .toList(),
                     child: Container(
-                      constraints: const BoxConstraints(minHeight: 34),
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      constraints: const BoxConstraints(minHeight: 30),
+                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
                       decoration: BoxDecoration(
                         color: T3Colors.elevated(context),
                         borderRadius: BorderRadius.circular(10),
@@ -940,6 +1175,15 @@ class _T3ComposerState extends State<T3Composer> {
                     ),
                   ),
                 const Spacer(),
+                ValueListenableBuilder<int>(
+                  valueListenable: state.metricsTick,
+                  builder: (_, __, ___) => _CompactTelemetryPill(
+                    state: state,
+                    activeEngine: activeEngine,
+                    activeModelId: state.selectedModelId,
+                  ),
+                ),
+                const SizedBox(width: 6),
                 if (!state.isUploadingAttachments) ...[
                   Semantics(
                     button: true,
@@ -961,13 +1205,13 @@ class _T3ComposerState extends State<T3Composer> {
                               ? null
                               : (_voice.isListening ? _stopVoice : _startVoice),
                           child: SizedBox(
-                            width: 34,
-                            height: 34,
+                            width: 30,
+                            height: 30,
                             child: Icon(
                               _voice.isListening
                                   ? CupertinoIcons.mic_fill
                                   : CupertinoIcons.mic,
-                              size: 16,
+                              size: 15,
                               color: _voice.isListening
                                   ? Colors.white
                                   : T3Colors.inkSecondary(context),
@@ -991,55 +1235,60 @@ class _T3ComposerState extends State<T3Composer> {
                       ),
                     ),
                   )
-                else if (state.isRunning && !isSteerMode)
-                  SizedBox(
-                    width: 34,
-                    height: 34,
-                    child: IconButton.filled(
-                      padding: EdgeInsets.zero,
-                      style: IconButton.styleFrom(
-                        backgroundColor: T3Colors.redOf(context),
-                        foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
+                else ...[
+                  if (state.isRunning) ...[
+                    SizedBox(
+                      width: 30,
+                      height: 30,
+                      child: IconButton.filled(
+                        padding: EdgeInsets.zero,
+                        style: IconButton.styleFrom(
+                          backgroundColor: T3Colors.redOf(context),
+                          foregroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(9),
+                          ),
                         ),
+                        tooltip: 'Dừng tác vụ đang chạy',
+                        onPressed: widget.onStop,
+                        icon: const Icon(CupertinoIcons.stop_fill, size: 12.5),
                       ),
-                      tooltip: 'Dừng',
-                      onPressed: widget.onStop,
-                      icon: const Icon(CupertinoIcons.stop_fill, size: 13.5),
                     ),
-                  )
-                else
+                    const SizedBox(width: 6),
+                  ],
                   Semantics(
                     button: true,
-                    label: isSteerMode ? 'Steer' : 'Gửi lệnh',
-                    child: Material(
-                      color: state.isConnected ? accent : T3Colors.amberOf(context),
-                      borderRadius: BorderRadius.circular(10),
-                      clipBehavior: Clip.antiAlias,
-                      child: InkWell(
-                        onTap: _handleSend,
-                        child: SizedBox(
-                          width: 34,
-                          height: 34,
-                          child: Icon(
-                            isSteerMode
-                                ? CupertinoIcons.arrow_branch
-                                : CupertinoIcons.arrow_up,
-                            size: 16,
-                            color: state.isConnected ? onAccent : Colors.white,
+                    label: isQueueMode ? 'Thêm vào hàng chờ' : 'Gửi lệnh',
+                    child: Tooltip(
+                      message: isQueueMode
+                          ? 'Đưa vào hàng chờ (tự chạy khi xong yêu cầu hiện tại)'
+                          : 'Gửi lệnh',
+                      child: Material(
+                        color: state.isConnected ? accent : T3Colors.amberOf(context),
+                        borderRadius: BorderRadius.circular(9),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          onTap: _handleSend,
+                          child: SizedBox(
+                            width: 30,
+                            height: 30,
+                            child: Icon(
+                              isQueueMode
+                                  ? CupertinoIcons.text_append
+                                  : CupertinoIcons.arrow_up,
+                              size: 15,
+                              color: state.isConnected ? onAccent : Colors.white,
+                            ),
                           ),
                         ),
                       ),
                     ),
                   ),
+                ],
               ],
             ),
-            const SizedBox(height: 6),
-            _StudioTelemetryFooterBar(
-              state: state,
-              activeEngine: activeEngine,
-              activeModelId: state.selectedModelId,
+                ],
+              ),
             ),
           ],
         ),
@@ -1048,8 +1297,10 @@ class _T3ComposerState extends State<T3Composer> {
   }
 }
 
-class _StudioTelemetryFooterBar extends StatelessWidget {
-  const _StudioTelemetryFooterBar({
+/// Inline context-usage + tok/s pill replacing the old 24px extra footer bar.
+/// Hovering displays the full breakdown (Total, Used, Remaining, Cache hit, Avg tok/s).
+class _CompactTelemetryPill extends StatelessWidget {
+  const _CompactTelemetryPill({
     required this.state,
     required this.activeEngine,
     required this.activeModelId,
@@ -1098,53 +1349,36 @@ class _StudioTelemetryFooterBar extends StatelessWidget {
             ? T3Colors.amberOf(context)
             : T3Colors.accent(context);
 
-    final muted = T3Colors.inkMuted(context);
-    final secondary = T3Colors.inkSecondary(context);
-    final numStyle = TextStyle(
-      fontSize: 11,
-      fontWeight: FontWeight.w500,
-      color: secondary,
-      fontFeatures: const [FontFeature.tabularFigures()],
-    );
-    final labelStyle = TextStyle(
-      fontSize: 11,
-      color: muted,
-      fontFeatures: const [FontFeature.tabularFigures()],
-    );
-
     final tooltipLines = <String>[
       'Tổng cửa sổ ngữ cảnh: ${formatCompactTokenCount(ctxWindow)} tokens',
-      'Đã dùng trong phiên: ${formatCompactTokenCount(ctxUsed)} ($pctLabel%)',
-      'Còn lại: ${formatCompactTokenCount(ctxRemain)} tokens',
+      'Đã dùng: ${formatCompactTokenCount(ctxUsed)} ($pctLabel%) · Còn lại: ${formatCompactTokenCount(ctxRemain)}',
       if (tel != null) ...[
         'Tổng phiên: ↑ ${formatCompactTokenCount(tel.totalInputTokens)} in · ↓ ${formatCompactTokenCount(tel.totalOutputTokens)} out (${tel.turnsCount} lượt)',
         if (tel.totalCacheReadTokens > 0)
           'Cache hit: ${formatCompactTokenCount(tel.totalCacheReadTokens)} tokens',
       ],
-      if (activeTps > 0)
-        'Tốc độ phiên gần nhất: ${activeTps.toStringAsFixed(1)} tok/s',
-      if (sysAvgTps > 0)
-        'Tốc độ trung bình hệ thống: ${sysAvgTps.toStringAsFixed(1)} tok/s',
+      if (activeTps > 0) 'Tốc độ phiên: ${activeTps.toStringAsFixed(1)} tok/s',
+      if (sysAvgTps > 0) 'TB hệ thống: ${sysAvgTps.toStringAsFixed(1)} tok/s',
     ].join('\n');
 
     return Tooltip(
       message: tooltipLines,
       child: Container(
-        height: 24,
-        padding: const EdgeInsets.symmetric(horizontal: 6),
+        height: 26,
+        padding: const EdgeInsets.symmetric(horizontal: 7),
         decoration: BoxDecoration(
-          border: Border(
-            top: BorderSide(
-              color: T3Colors.border(context).withValues(alpha: 0.65),
-              width: 0.6,
-            ),
+          color: T3Colors.elevated(context),
+          borderRadius: BorderRadius.circular(7),
+          border: Border.all(
+            color: T3Colors.border(context),
+            width: 0.65,
           ),
         ),
         child: Row(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            // Context progress mini bar
             SizedBox(
-              width: 44,
+              width: 22,
               height: 4,
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(2),
@@ -1155,54 +1389,31 @@ class _StudioTelemetryFooterBar extends StatelessWidget {
                 ),
               ),
             ),
-            const SizedBox(width: 7),
-            Flexible(
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text('Tổng ', style: labelStyle),
-                    Text(formatCompactTokenCount(ctxWindow), style: numStyle),
-                    Text(' · Dùng ', style: labelStyle),
-                    Text(
-                      '${formatCompactTokenCount(ctxUsed)} ($pctLabel%)',
-                      style: numStyle.copyWith(
-                        color: fraction >= 0.70 ? barColor : secondary,
-                      ),
-                    ),
-                    Text(' · Còn ', style: labelStyle),
-                    Text(formatCompactTokenCount(ctxRemain), style: numStyle),
-                    if (activeTps > 0) ...[
-                      Text('  |  ', style: labelStyle),
-                      Icon(
-                        CupertinoIcons.bolt_fill,
-                        size: 10.5,
-                        color: live != null
-                            ? T3Colors.greenOf(context)
-                            : T3Colors.accent(context),
-                      ),
-                      const SizedBox(width: 2),
-                      Text(
-                        '${activeTps.toStringAsFixed(1)} tok/s',
-                        style: numStyle.copyWith(
-                          color: live != null
-                              ? T3Colors.greenOf(context)
-                              : secondary,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
+            const SizedBox(width: 5),
+            Text(
+              '$pctLabel%',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                fontFeatures: T3Colors.tabularDigits,
+                color: fraction >= 0.70
+                    ? barColor
+                    : T3Colors.inkSecondary(context),
               ),
             ),
-            const SizedBox(width: 8),
-            Text(
-              sysAvgTps > 0
-                  ? 'TB hệ thống: ${sysAvgTps.toStringAsFixed(1)} tok/s'
-                  : 'TB hệ thống: -- tok/s',
-              style: labelStyle,
-            ),
+            if (activeTps > 0) ...[
+              const SizedBox(width: 5),
+              Text(
+                '${activeTps.toStringAsFixed(0)}t/s',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontFeatures: T3Colors.tabularDigits,
+                  color: live != null
+                      ? T3Colors.greenOf(context)
+                      : T3Colors.inkMuted(context),
+                ),
+              ),
+            ],
           ],
         ),
       ),

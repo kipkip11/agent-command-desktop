@@ -41,6 +41,11 @@ class _HqAgentConfigSheetState extends State<_HqAgentConfigSheet> {
   bool _binaryInstalled = false;
   String _binaryPath = '';
   bool _loadSkills = true;
+  // v6.0 Logic-Driven Autonomy state
+  String _autonomyMode = 'autonomous';
+  bool _autoResolveAmbiguity = true;
+  bool _allowTier2WithoutAsk = true;
+  bool _hardBlockDestructive = true;
 
   List<Map<String, dynamic>> _providers = [];
   List<Map<String, dynamic>> _mcpServers = [];
@@ -145,6 +150,15 @@ class _HqAgentConfigSheetState extends State<_HqAgentConfigSheet> {
       _activeProviderId = (data['active_provider_id'] ?? '').toString();
       _activeModel = (data['active_model'] ?? '').toString();
       _loadSkills = data['load_workspace_skills'] != false;
+      final autonomy = data['autonomy'] is Map
+          ? Map<String, dynamic>.from(data['autonomy'] as Map)
+          : const <String, dynamic>{};
+      final rawMode = (autonomy['mode'] ?? 'autonomous').toString();
+      _autonomyMode =
+          (rawMode == 'guarded' || rawMode == 'manual') ? rawMode : 'autonomous';
+      _autoResolveAmbiguity = autonomy['auto_resolve_ambiguity'] != false;
+      _allowTier2WithoutAsk = autonomy['allow_tier2_without_ask'] != false;
+      _hardBlockDestructive = autonomy['hard_block_destructive'] != false;
       _systemPromptCtrl.text = (data['system_prompt'] ?? '').toString();
       _maxTurnsCtrl.text = (data['max_turns'] ?? 40).toString();
       _temperatureCtrl.text =
@@ -244,6 +258,12 @@ class _HqAgentConfigSheetState extends State<_HqAgentConfigSheet> {
         'temperature': temp,
         'max_tokens': maxTokens,
         'load_workspace_skills': _loadSkills,
+        'autonomy': {
+          'mode': _autonomyMode,
+          'auto_resolve_ambiguity': _autoResolveAmbiguity,
+          'allow_tier2_without_ask': _allowTier2WithoutAsk,
+          'hard_block_destructive': _hardBlockDestructive,
+        },
         'providers': _providers,
         'mcp_servers': _mcpServers,
         'bridges': {
@@ -1888,6 +1908,67 @@ class _HqAgentConfigSheetState extends State<_HqAgentConfigSheet> {
           title: const Text('Tự động nạp AGENTS.md & 480+ Skills cục bộ'),
           value: _loadSkills,
           onChanged: (v) => setState(() => _loadSkills = v),
+        ),
+        const SizedBox(height: 12),
+        Text(
+          'Chế độ Tự chủ theo Logic (v6.0)',
+          style: TextStyle(
+            fontSize: 13.5,
+            fontWeight: FontWeight.w700,
+            color: T3Colors.ink(context),
+          ),
+        ),
+        const SizedBox(height: 8),
+        DropdownButtonFormField<String>(
+          initialValue: _autonomyMode,
+          decoration: const InputDecoration(
+            labelText: 'Autonomy Mode',
+            border: OutlineInputBorder(),
+          ),
+          items: const [
+            DropdownMenuItem(
+              value: 'autonomous',
+              child: Text('Autonomous — Tự chạy Tier 0–2, không hỏi vặt'),
+            ),
+            DropdownMenuItem(
+              value: 'guarded',
+              child: Text('Guarded — Tự chạy trong workspace, hỏi tác động ngoài'),
+            ),
+            DropdownMenuItem(
+              value: 'manual',
+              child: Text('Manual — Hỏi xác nhận trước khi sửa/chạy lệnh'),
+            ),
+          ],
+          onChanged: (v) {
+            if (v != null) setState(() => _autonomyMode = v);
+          },
+        ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Tự quyết logic khi yêu cầu mơ hồ (không dừng hỏi)'),
+          subtitle: const Text(
+            'Theo convention repo, chọn phương án an toàn & đảo ngược được.',
+          ),
+          value: _autoResolveAmbiguity,
+          onChanged: (v) => setState(() => _autoResolveAmbiguity = v),
+        ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Cho phép tự chạy tác vụ Tier 2 (có ghi nhật ký)'),
+          subtitle: const Text(
+            'Cài package, git commit, chỉnh ngoài workspace khi ở chế độ Autonomous.',
+          ),
+          value: _allowTier2WithoutAsk,
+          onChanged: (v) => setState(() => _allowTier2WithoutAsk = v),
+        ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Chặn cứng lệnh phá hủy Tier 3 (bắt buộc an toàn)'),
+          subtitle: const Text(
+            'Khóa rm -rf /, mkfs, curl | sh, force-push main, DROP TABLE, đọc secret.',
+          ),
+          value: _hardBlockDestructive,
+          onChanged: (v) => setState(() => _hardBlockDestructive = v),
         ),
         if (_binaryPath.isNotEmpty)
           Text(

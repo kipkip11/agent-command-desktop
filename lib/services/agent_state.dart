@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -32,6 +33,7 @@ class AgentState extends ChangeNotifier {
   static const String _prefRelayAliasesKey = 'agent_command_relay_aliases_v1';
   static const String _prefTtsVoiceKey = 'agent_command_tts_voice_v1';
   static const String _prefAccountHubUrlKey = 'agent_command_account_hub_url_v1';
+  static const String _prefCachedUserKey = 'agent_command_cached_user_v1';
   static const String _secureTokenKey = 'agent_command_api_token';
   static const String _secureAccountTokenKey = 'agent_command_account_session_token_v1';
   static const String _secureHostTokenPrefix = 'agent_command_host_token_';
@@ -62,6 +64,16 @@ class AgentState extends ChangeNotifier {
   AgentTurnMetrics? _liveTurnMetrics;
   double _systemAvgTps = 0.0;
   Map<String, dynamic>? _activeMemoryState;
+  final StreamController<Map<String, dynamic>> _flowEventCtrl =
+      StreamController<Map<String, dynamic>>.broadcast();
+  final StreamController<Map<String, dynamic>> _agentGroupEventCtrl =
+      StreamController<Map<String, dynamic>>.broadcast();
+
+  /// Live operational flow events emitted by Agent Gateway over `/ws/events`.
+  Stream<Map<String, dynamic>> get flowEvents => _flowEventCtrl.stream;
+
+  /// Live Multi-Agent Group events (`agent_group.updated` / `agent_group.progress`).
+  Stream<Map<String, dynamic>> get agentGroupEvents => _agentGroupEventCtrl.stream;
 
   AgentSessionTelemetry? get activeSessionTelemetry => _activeSessionTelemetry;
   AgentTurnMetrics? get liveTurnMetrics => _liveTurnMetrics;
@@ -124,6 +136,8 @@ class AgentState extends ChangeNotifier {
   Timer? _hubPingTimer;
   Timer? _hubReconnectTimer;
   String? _hubConnectedUrl;
+  int _hubReconnectAttempt = 0;
+  DateTime? _hubLastInboundAt;
 
   List<AgentEngineStatus> _engines = [];
   List<AgentWorkspaceInfo> _workspaces = [];
@@ -167,19 +181,31 @@ class AgentState extends ChangeNotifier {
   int _activeTabIndex = 0;
   String? _liveStatusMessage;
 
-  /// Lightweight per-stream notifier coalesced every ~45ms so streaming tokens
+  /// Lightweight per-stream notifier coalesced every ~75ms so streaming tokens
   /// only repaint the active assistant bubble instead of the entire app tree.
   final ValueNotifier<int> streamTick = ValueNotifier<int>(0);
+  /// Separate notifier for live token-rate/context metrics so `metrics.delta`
+  /// never triggers full ThreadScreen / ListView rebuilds.
+  final ValueNotifier<int> metricsTick = ValueNotifier<int>(0);
   Timer? _streamTickTimer;
+  int _lastStreamContentFp = 0;
   Timer? _wsNotifyTimer;
   Timer? _saveDiskTimer;
   DateTime? _lastGlobalSessionsRefreshAt;
+
+  /// FIFO prompt queue keyed by sessionId so follow-up user requests wait
+  /// cleanly until the active run completes.
+  final Map<String, List<QueuedPrompt>> _promptQueuesBySession = {};
+  bool _queuePausedByStop = false;
+  Timer? _queueDispatchTimer;
 
   WebSocket? _ws;
   StreamSubscription<dynamic>? _wsSub;
   Timer? _reconnectTimer;
   Timer? _pingTimer;
   Timer? _pollTimer;
+  int _wsReconnectAttempt = 0;
+  DateTime? _wsLastInboundAt;
 
   WebSocket? _globalWs;
   StreamSubscription<dynamic>? _globalWsSub;
@@ -187,6 +213,12 @@ class AgentState extends ChangeNotifier {
   Timer? _globalReconnectTimer;
   Timer? _globalSessionsDebounce;
   String? _globalConnectedUrl;
+  int _globalReconnectAttempt = 0;
+  DateTime? _globalLastInboundAt;
+
+  Timer? _offlineRetryTimer;
+  int _offlineRetryAttempt = 0;
+  final math.Random _rng = math.Random();
 
   String _cachedFlatKey = '';
   List<AgentSessionSummary>? _cachedFlatSource;
@@ -694,6 +726,17 @@ class AgentState extends ChangeNotifier {
       _accountHubUrl = (prefs.getString(_prefAccountHubUrlKey) ?? '').trim();
       _accountSessionToken =
           (await _secureStorage.read(key: _secureAccountTokenKey))?.trim() ?? '';
+      if (_accountSessionToken.startsWith('usr_')) {
+        final cachedUserRaw = prefs.getString(_prefCachedUserKey);
+        if (cachedUserRaw != null && cachedUserRaw.isNotEmpty) {
+          try {
+            final decoded = jsonDecode(cachedUserRaw);
+            if (decoded is Map<String, dynamic>) {
+              _currentUser = AgentUserAccount.fromJson(decoded);
+            }
+          } catch (_) {}
+        }
+      }
 
       await _loadActiveHostCredentials();
 
@@ -1371,6 +1414,9 @@ class AgentState extends ChangeNotifier {
           _workspaces.firstOrNull;
       _isConnected = true;
       _lastConnectionError = null;
+      _offlineRetryAttempt = 0;
+      _offlineRetryTimer?.cancel();
+      _offlineRetryTimer = null;
       unawaited(_ensureGlobalSyncConnected());
       unawaited(_ensureHubSyncConnected());
       unawaited(syncAccountFromHub(applyRemotePrefs: false));
@@ -1396,6 +1442,9 @@ class AgentState extends ChangeNotifier {
     } catch (e) {
       _isConnected = false;
       _lastConnectionError = e.toString();
+      if (_token.isNotEmpty) {
+        _scheduleOfflineRetry();
+      }
     } finally {
       _isRefreshing = false;
       if (!_disposed) notifyListeners();
@@ -2025,6 +2074,7 @@ class AgentState extends ChangeNotifier {
       AgentEngineId.antigravity,
       AgentEngineId.harness,
       AgentEngineId.hermes,
+      AgentEngineId.hq,
     ]) {
       if (isEngineAvailable(pref)) return pref;
     }
@@ -2041,10 +2091,107 @@ class AgentState extends ChangeNotifier {
     }
   }
 
+  List<QueuedPrompt> get activeQueuedPrompts {
+    final sid = _activeSession?.sessionId;
+    if (sid == null) return const [];
+    return List.unmodifiable(_promptQueuesBySession[sid] ?? const []);
+  }
+
+  List<QueuedPrompt> queuedPromptsFor(String sessionId) =>
+      List.unmodifiable(_promptQueuesBySession[sessionId] ?? const []);
+
+  bool get isPromptQueuePaused => _queuePausedByStop;
+
+  void removeQueuedPrompt(String id, {String? sessionId}) {
+    final sid = sessionId ?? _activeSession?.sessionId;
+    if (sid == null) return;
+    final q = _promptQueuesBySession[sid];
+    if (q == null) return;
+    q.removeWhere((p) => p.id == id);
+    if (q.isEmpty) _promptQueuesBySession.remove(sid);
+    if (!_disposed) notifyListeners();
+  }
+
+  void clearQueuedPrompts({String? sessionId}) {
+    final sid = sessionId ?? _activeSession?.sessionId;
+    if (sid == null) return;
+    if (_promptQueuesBySession.remove(sid) != null && !_disposed) {
+      notifyListeners();
+    }
+  }
+
+  void resumePromptQueue() {
+    _queuePausedByStop = false;
+    final sid = _activeSession?.sessionId;
+    if (sid != null && !_isRunning) {
+      _scheduleNextQueuedPrompt(sid);
+    }
+    if (!_disposed) notifyListeners();
+  }
+
+  Future<void> sendQueuedPromptNow(String id) async {
+    final sid = _activeSession?.sessionId;
+    if (sid == null || _isRunning) return;
+    final q = _promptQueuesBySession[sid];
+    if (q == null) return;
+    final idx = q.indexWhere((p) => p.id == id);
+    if (idx < 0) return;
+    final item = q.removeAt(idx);
+    if (q.isEmpty) _promptQueuesBySession.remove(sid);
+    _queuePausedByStop = false;
+    notifyListeners();
+    await _dispatchPromptNow(
+      text: item.text,
+      attachmentsToUpload: item.attachments,
+      targetSession: _activeSession!,
+    );
+  }
+
+  void _enqueuePrompt({
+    required String sessionId,
+    required String text,
+    required List<AgentPendingAttachment> attachments,
+  }) {
+    final list = _promptQueuesBySession.putIfAbsent(sessionId, () => []);
+    list.add(
+      QueuedPrompt(
+        id: 'q-${DateTime.now().microsecondsSinceEpoch}-${list.length}',
+        sessionId: sessionId,
+        text: text,
+        attachments: attachments,
+        createdAt: DateTime.now(),
+      ),
+    );
+  }
+
+  void _scheduleNextQueuedPrompt(String sessionId) {
+    if (_disposed || _queuePausedByStop) return;
+    final q = _promptQueuesBySession[sessionId];
+    if (q == null || q.isEmpty) return;
+    _queueDispatchTimer?.cancel();
+    _queueDispatchTimer = Timer(const Duration(milliseconds: 350), () {
+      if (_disposed || _queuePausedByStop || _isRunning) return;
+      if (_activeSession?.sessionId != sessionId) return;
+      final curQ = _promptQueuesBySession[sessionId];
+      if (curQ == null || curQ.isEmpty) return;
+      final next = curQ.removeAt(0);
+      if (curQ.isEmpty) _promptQueuesBySession.remove(sessionId);
+      notifyListeners();
+      unawaited(
+        _dispatchPromptNow(
+          text: next.text,
+          attachmentsToUpload: next.attachments,
+          targetSession: _activeSession!,
+        ),
+      );
+    });
+  }
+
   Future<void> sendPrompt(String rawText) async {
     final text = rawText.trim();
     if (text.isEmpty && _pendingAttachments.isEmpty) return;
     _activeErrorMessage = null;
+    _queuePausedByStop = false;
 
     if (!_isConnected) {
       await refreshAll();
@@ -2094,28 +2241,35 @@ class AgentState extends ChangeNotifier {
 
     HapticFeedback.lightImpact();
 
-    if (_isRunning && session.engine == AgentEngineId.hermes && _pendingAttachments.isEmpty) {
-      try {
-        await _client.steer(
-          engine: AgentEngineId.hermes,
-          sessionId: session.sessionId,
-          text: text,
-        );
-        _timeline.add(
-          AgentTimelineItem(
-            id: 'steer-${DateTime.now().microsecondsSinceEpoch}',
-            role: AgentTimelineRole.system,
-            content: 'Điều hướng: $text',
-          ),
-        );
-        unawaited(_saveCurrentTimelineToDisk());
-      } catch (e) {
-        _activeErrorMessage = e.toString();
-      }
+    // FIFO Queue: if agent is currently executing, queue follow-up requests
+    // instead of hitting AcpSessionBusyError or interrupting the active task.
+    if (_isRunning) {
+      final snapAtt = List<AgentPendingAttachment>.from(_pendingAttachments);
+      _pendingAttachments.clear();
+      _enqueuePrompt(
+        sessionId: session.sessionId,
+        text: text,
+        attachments: snapAtt,
+      );
       if (!_disposed) notifyListeners();
       return;
     }
 
+    final snapAtt = List<AgentPendingAttachment>.from(_pendingAttachments);
+    _pendingAttachments.clear();
+    await _dispatchPromptNow(
+      text: text,
+      attachmentsToUpload: snapAtt,
+      targetSession: session,
+    );
+  }
+
+  Future<void> _dispatchPromptNow({
+    required String text,
+    required List<AgentPendingAttachment> attachmentsToUpload,
+    required AgentSessionSummary targetSession,
+  }) async {
+    final session = targetSession;
     String? rawCwd = session.cwd.isNotEmpty ? session.cwd : _selectedWorkspace?.path;
     final hostOs = (activeHost?.osLabel ?? _activeHostInfo?.os ?? '').toLowerCase();
     if (rawCwd != null && rawCwd.isNotEmpty) {
@@ -2128,11 +2282,11 @@ class AgentState extends ChangeNotifier {
     }
     final targetCwd = rawCwd;
     final uploaded = <AgentAttachment>[];
-    if (_pendingAttachments.isNotEmpty) {
+    if (attachmentsToUpload.isNotEmpty) {
       _isUploadingAttachments = true;
       notifyListeners();
       try {
-        for (final item in List<AgentPendingAttachment>.from(_pendingAttachments)) {
+        for (final item in attachmentsToUpload) {
           final att = await _client.uploadAttachment(
             engine: session.engine,
             sessionId: session.sessionId,
@@ -2142,7 +2296,6 @@ class AgentState extends ChangeNotifier {
           );
           uploaded.add(att);
         }
-        _pendingAttachments.clear();
       } catch (e) {
         _isUploadingAttachments = false;
         _activeErrorMessage = 'Lỗi tải tệp lên: $e';
@@ -2234,6 +2387,9 @@ class AgentState extends ChangeNotifier {
   Future<void> stopActiveRun() async {
     final session = _activeSession;
     if (session == null) return;
+    _queuePausedByStop = true;
+    _queueDispatchTimer?.cancel();
+    _queueDispatchTimer = null;
     try {
       await _client.stop(
         engine: session.engine,
@@ -2343,6 +2499,8 @@ class AgentState extends ChangeNotifier {
         return;
       }
       _ws = ws;
+      _wsReconnectAttempt = 0;
+      _wsLastInboundAt = DateTime.now();
       // Stop HTTP fallback polling once live WebSocket stream is active (eliminates after_seq=0 spam).
       _stopRunPolling();
       if (isReconnect) {
@@ -2354,18 +2512,22 @@ class AgentState extends ChangeNotifier {
       }
       _wsSub = ws.listen(
         (raw) {
+          _wsLastInboundAt = DateTime.now();
           if (raw is! String) return;
           try {
             final decoded = jsonDecode(raw);
             if (decoded is Map<String, dynamic> && decoded.containsKey('seq')) {
               final ev = AgentStreamEvent.fromJson(decoded);
               final isDeltaOnly = ev.type == 'message.delta' || ev.type == 'thought.delta';
+              final isMetricsDelta = ev.type == 'metrics.delta';
               final hadStreamingBubble = _timeline.isNotEmpty &&
                   _timeline.last.role == AgentTimelineRole.assistant &&
                   _timeline.last.isStreaming;
               _applyEvent(ev);
               if (_disposed) return;
-              if (isDeltaOnly && hadStreamingBubble) {
+              if (isMetricsDelta) {
+                metricsTick.value++;
+              } else if (isDeltaOnly && hadStreamingBubble) {
                 _scheduleStreamTick();
               } else if (ev.type == 'done' ||
                   ev.type == 'error' ||
@@ -2385,13 +2547,39 @@ class AgentState extends ChangeNotifier {
         onDone: () => _scheduleReconnect(sessionId),
       );
       _pingTimer = Timer.periodic(const Duration(seconds: 20), (_) {
+        final last = _wsLastInboundAt;
+        if (last != null &&
+            DateTime.now().difference(last) > const Duration(seconds: 65)) {
+          unawaited(_ws?.close());
+          _scheduleReconnect(sessionId);
+          return;
+        }
         try {
           _ws?.add(jsonEncode({'type': 'ping'}));
-        } catch (_) {}
+        } catch (_) {
+          _scheduleReconnect(sessionId);
+        }
       });
     } catch (_) {
       _scheduleReconnect(sessionId);
     }
+  }
+
+  int _backoffMs(int attempt, {int baseMs = 2000, int maxMs = 20000}) {
+    final exp = math.min(maxMs, baseMs * (1 << math.min(attempt, 4)));
+    final jitter = 0.8 + (_rng.nextDouble() * 0.4);
+    return (exp * jitter).round();
+  }
+
+  void _scheduleOfflineRetry() {
+    if (_disposed || _token.isEmpty || _isConnected) return;
+    _offlineRetryTimer?.cancel();
+    final delayMs = _backoffMs(_offlineRetryAttempt++, baseMs: 4000, maxMs: 25000);
+    _offlineRetryTimer = Timer(Duration(milliseconds: delayMs), () {
+      if (!_disposed && !_isConnected && _token.isNotEmpty) {
+        unawaited(refreshAll());
+      }
+    });
   }
 
   void _scheduleReconnect(String sessionId) {
@@ -2405,7 +2593,8 @@ class AgentState extends ChangeNotifier {
       }
     }
     _reconnectTimer?.cancel();
-    _reconnectTimer = Timer(const Duration(seconds: 2), () {
+    final delayMs = _backoffMs(_wsReconnectAttempt++, baseMs: 1500, maxMs: 12000);
+    _reconnectTimer = Timer(Duration(milliseconds: delayMs), () {
       if (!_disposed && _activeSession?.sessionId == sessionId) {
         unawaited(_connectStream(sessionId, isReconnect: true));
       }
@@ -2639,6 +2828,7 @@ class AgentState extends ChangeNotifier {
             (event.data['message'] ?? 'Lỗi không xác định từ Agent').toString();
         _isRunning = false;
         _liveStatusMessage = null;
+        _queuePausedByStop = true;
         _stopRunPolling();
         _pendingApprovals = _pendingApprovals
             .where((a) => a.sessionId != event.sessionId)
@@ -2687,6 +2877,9 @@ class AgentState extends ChangeNotifier {
             sessionTitle: sessTitle,
           );
           unawaited(_saveCurrentTimelineToDisk());
+          if (stopReason != 'cancelled') {
+            _scheduleNextQueuedPrompt(event.sessionId);
+          }
           Future<void>.delayed(const Duration(milliseconds: 1200), () {
             if (!_disposed && _isConnected) {
               unawaited(refreshQuota(
@@ -2735,9 +2928,15 @@ class AgentState extends ChangeNotifier {
 
   void _scheduleStreamTick() {
     if (_streamTickTimer != null || _disposed) return;
-    _streamTickTimer = Timer(const Duration(milliseconds: 45), () {
+    _streamTickTimer = Timer(const Duration(milliseconds: 75), () {
       _streamTickTimer = null;
-      if (!_disposed) {
+      if (_disposed) return;
+      final last = _timeline.lastOrNull;
+      final fp = last == null
+          ? 0
+          : Object.hash(last.id, last.content.length, last.thought.length, last.isStreaming);
+      if (fp != _lastStreamContentFp) {
+        _lastStreamContentFp = fp;
         streamTick.value++;
       }
     });
@@ -2784,8 +2983,11 @@ class AgentState extends ChangeNotifier {
       }
       _globalWs = ws;
       _globalConnectedUrl = targetUrl;
+      _globalReconnectAttempt = 0;
+      _globalLastInboundAt = DateTime.now();
       _globalWsSub = ws.listen(
         (raw) {
+          _globalLastInboundAt = DateTime.now();
           if (raw is! String || _disposed) return;
           try {
             final decoded = jsonDecode(raw);
@@ -2805,6 +3007,15 @@ class AgentState extends ChangeNotifier {
               _handleRemoteSyncBroadcast(data);
             } else if (type == 'fleet.updated') {
               unawaited(refreshFleetOverview(silent: true));
+            } else if (type == 'flow.activity' && data is Map<String, dynamic>) {
+              if (!_flowEventCtrl.isClosed) {
+                _flowEventCtrl.add(data);
+              }
+            } else if ((type == 'agent_group.updated' || type == 'agent_group.progress') &&
+                data is Map<String, dynamic>) {
+              if (!_agentGroupEventCtrl.isClosed) {
+                _agentGroupEventCtrl.add({'type': type, ...data});
+              }
             } else if (type == 'group.updated') {
               unawaited(refreshGroupRooms(silent: true));
               final rid = data is Map ? (data['room_id'] ?? '').toString() : '';
@@ -2846,6 +3057,9 @@ class AgentState extends ChangeNotifier {
                   _liveStatusMessage = null;
                   _stopRunPolling();
                   unawaited(_refreshActiveSessionDelta());
+                  if (stopReason != 'cancelled') {
+                    _scheduleNextQueuedPrompt(sid);
+                  }
                 }
                 _updateSessionMeta(
                   sid,
@@ -2876,6 +3090,15 @@ class AgentState extends ChangeNotifier {
               notifyListeners();
             } else if (type == 'fleet.updated') {
               unawaited(refreshFleetOverview(silent: true));
+            } else if (type == 'flow.activity' && data is Map<String, dynamic>) {
+              if (!_flowEventCtrl.isClosed) {
+                _flowEventCtrl.add(data);
+              }
+            } else if ((type == 'agent_group.updated' || type == 'agent_group.progress') &&
+                data is Map<String, dynamic>) {
+              if (!_agentGroupEventCtrl.isClosed) {
+                _agentGroupEventCtrl.add({'type': type, ...data});
+              }
             } else if (type == 'group.updated') {
               unawaited(refreshGroupRooms(silent: true));
               final rid = data is Map ? (data['room_id'] ?? '').toString() : '';
@@ -2890,12 +3113,21 @@ class AgentState extends ChangeNotifier {
         onDone: () => _scheduleGlobalReconnect(targetUrl),
       );
       _globalPingTimer = Timer.periodic(const Duration(seconds: 25), (_) {
+        final last = _globalLastInboundAt;
+        if (last != null &&
+            DateTime.now().difference(last) > const Duration(seconds: 70)) {
+          unawaited(_globalWs?.close());
+          _scheduleGlobalReconnect(targetUrl);
+          return;
+        }
         try {
           _globalWs?.add('{"type":"ping"}');
-        } catch (_) {}
+        } catch (_) {
+          _scheduleGlobalReconnect(targetUrl);
+        }
       });
     } catch (_) {
-      // Gateway < 1.4.0 or offline test host: stay quiet without error spam.
+      _scheduleGlobalReconnect(targetUrl);
     }
   }
 
@@ -2904,7 +3136,8 @@ class AgentState extends ChangeNotifier {
     _globalWs = null;
     _globalConnectedUrl = null;
     _globalReconnectTimer?.cancel();
-    _globalReconnectTimer = Timer(const Duration(seconds: 8), () {
+    final delayMs = _backoffMs(_globalReconnectAttempt++, baseMs: 3000, maxMs: 20000);
+    _globalReconnectTimer = Timer(Duration(milliseconds: delayMs), () {
       if (!_disposed && _baseUrl == targetUrl && _isConnected) {
         unawaited(_ensureGlobalSyncConnected());
       }
@@ -3035,6 +3268,11 @@ class AgentState extends ChangeNotifier {
     _currentUser = session.user;
     _accountHubUrl = hubUrl;
     _accountSessionToken = session.token;
+    unawaited(
+      SharedPreferences.getInstance().then(
+        (prefs) => prefs.setString(_prefCachedUserKey, jsonEncode(session.user.toJson())),
+      ),
+    );
     _relayMachines = session.machines;
     _lastAccountSyncAt = session.syncProfile.updatedAt ?? DateTime.now().toIso8601String();
 
@@ -3164,6 +3402,11 @@ class AgentState extends ChangeNotifier {
       _currentUser = me.user;
       _allowSelfRegister = me.allowSelfRegister;
       _lastAccountSyncAt = me.syncProfile.updatedAt ?? DateTime.now().toIso8601String();
+      unawaited(
+        SharedPreferences.getInstance().then(
+          (prefs) => prefs.setString(_prefCachedUserKey, jsonEncode(me.user.toJson())),
+        ),
+      );
       _applyRelayMachines(me.machines);
       if (applyRemotePrefs && me.user.isUserSession) {
         _applyRemoteSyncPreferences(me.syncProfile);
@@ -3250,6 +3493,7 @@ class AgentState extends ChangeNotifier {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove(_prefAccountHubUrlKey);
+      await prefs.remove(_prefCachedUserKey);
     } catch (_) {}
     _accountHubUrl = '';
     _accountSessionToken = '';
@@ -3391,8 +3635,11 @@ class AgentState extends ChangeNotifier {
       }
       _hubWs = ws;
       _hubConnectedUrl = hubRoot;
+      _hubReconnectAttempt = 0;
+      _hubLastInboundAt = DateTime.now();
       _hubWsSub = ws.listen(
         (raw) {
+          _hubLastInboundAt = DateTime.now();
           if (raw is! String || _disposed) return;
           try {
             final decoded = jsonDecode(raw);
@@ -3412,6 +3659,15 @@ class AgentState extends ChangeNotifier {
               _handleRemoteSyncBroadcast(data);
             } else if (type == 'fleet.updated') {
               unawaited(refreshFleetOverview(silent: true));
+            } else if (type == 'flow.activity' && data is Map<String, dynamic>) {
+              if (!_flowEventCtrl.isClosed) {
+                _flowEventCtrl.add(data);
+              }
+            } else if ((type == 'agent_group.updated' || type == 'agent_group.progress') &&
+                data is Map<String, dynamic>) {
+              if (!_agentGroupEventCtrl.isClosed) {
+                _agentGroupEventCtrl.add({'type': type, ...data});
+              }
             } else if (type == 'group.updated') {
               unawaited(refreshGroupRooms(silent: true));
               final rid = data is Map ? (data['room_id'] ?? '').toString() : '';
@@ -3426,11 +3682,22 @@ class AgentState extends ChangeNotifier {
         onDone: () => _scheduleHubReconnect(hubRoot),
       );
       _hubPingTimer = Timer.periodic(const Duration(seconds: 25), (_) {
+        final last = _hubLastInboundAt;
+        if (last != null &&
+            DateTime.now().difference(last) > const Duration(seconds: 70)) {
+          unawaited(_hubWs?.close());
+          _scheduleHubReconnect(hubRoot);
+          return;
+        }
         try {
           _hubWs?.add('{"type":"ping"}');
-        } catch (_) {}
+        } catch (_) {
+          _scheduleHubReconnect(hubRoot);
+        }
       });
-    } catch (_) {}
+    } catch (_) {
+      _scheduleHubReconnect(hubRoot);
+    }
   }
 
   void _scheduleHubReconnect(String hubRoot) {
@@ -3438,7 +3705,8 @@ class AgentState extends ChangeNotifier {
     _hubWs = null;
     _hubConnectedUrl = null;
     _hubReconnectTimer?.cancel();
-    _hubReconnectTimer = Timer(const Duration(seconds: 8), () {
+    final delayMs = _backoffMs(_hubReconnectAttempt++, baseMs: 3000, maxMs: 20000);
+    _hubReconnectTimer = Timer(Duration(milliseconds: delayMs), () {
       if (!_disposed && _isConnected) {
         unawaited(_ensureHubSyncConnected());
       }
@@ -3793,12 +4061,17 @@ class AgentState extends ChangeNotifier {
     _streamTickTimer?.cancel();
     _wsNotifyTimer?.cancel();
     _saveDiskTimer?.cancel();
+    _queueDispatchTimer?.cancel();
+    _offlineRetryTimer?.cancel();
     _stopRunPolling();
     unawaited(_saveCurrentTimelineToDisk());
     unawaited(_disconnectStream());
     unawaited(_disconnectGlobalSync());
     unawaited(_disconnectHubSync());
     streamTick.dispose();
+    metricsTick.dispose();
+    unawaited(_flowEventCtrl.close());
+    unawaited(_agentGroupEventCtrl.close());
     _client.dispose();
     super.dispose();
   }

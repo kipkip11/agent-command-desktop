@@ -5,23 +5,27 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// sidebar/inspector visibility, and Enter-to-send composer behavior.
 class DesktopPreferences extends ChangeNotifier {
   static const String _prefThemeKey = 'agent_desktop_theme_mode_v1';
-  static const String _prefSidebarWidthKey = 'agent_desktop_sidebar_width_v1';
+  static const String _prefSidebarWidthKey = 'agent_desktop_sidebar_width_v2';
   static const String _prefSidebarVisibleKey = 'agent_desktop_sidebar_visible_v1';
   static const String _prefInspectorVisibleKey =
-      'agent_desktop_inspector_visible_v1';
+      'agent_desktop_inspector_visible_v2';
   static const String _prefSendOnEnterKey = 'agent_desktop_send_on_enter_v1';
 
   ThemeMode _themeMode = ThemeMode.system;
-  double _sidebarWidth = 286;
+  double _sidebarWidth = 248;
   bool _sidebarVisible = true;
-  bool _inspectorVisible = true;
+  bool _inspectorVisible = false;
   bool _sendOnEnter = true;
+  bool _focusMode = false;
+  bool _sidebarBeforeFocus = true;
+  bool _inspectorBeforeFocus = false;
 
   ThemeMode get themeMode => _themeMode;
   double get sidebarWidth => _sidebarWidth;
   bool get sidebarVisible => _sidebarVisible;
   bool get inspectorVisible => _inspectorVisible;
   bool get sendOnEnter => _sendOnEnter;
+  bool get focusMode => _focusMode;
 
   Future<void> load() async {
     try {
@@ -37,7 +41,7 @@ class DesktopPreferences extends ChangeNotifier {
         _sidebarWidth = width.clamp(230.0, 420.0);
       }
       _sidebarVisible = prefs.getBool(_prefSidebarVisibleKey) ?? true;
-      _inspectorVisible = prefs.getBool(_prefInspectorVisibleKey) ?? true;
+      _inspectorVisible = prefs.getBool(_prefInspectorVisibleKey) ?? false;
       _sendOnEnter = prefs.getBool(_prefSendOnEnterKey) ?? true;
       notifyListeners();
     } catch (_) {}
@@ -118,5 +122,20 @@ class DesktopPreferences extends ChangeNotifier {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool(_prefSendOnEnterKey, value);
     } catch (_) {}
+  }
+
+  Future<void> toggleFocusMode() async {
+    if (!_focusMode) {
+      _sidebarBeforeFocus = _sidebarVisible;
+      _inspectorBeforeFocus = _inspectorVisible;
+      _focusMode = true;
+      _sidebarVisible = false;
+      _inspectorVisible = false;
+    } else {
+      _focusMode = false;
+      _sidebarVisible = _sidebarBeforeFocus;
+      _inspectorVisible = _inspectorBeforeFocus;
+    }
+    notifyListeners();
   }
 }

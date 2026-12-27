@@ -24,6 +24,8 @@ class ThreadScreen extends StatefulWidget {
     this.leadingWidget,
     this.onOpenSettings,
     this.inspectorOpen = false,
+    this.focusMode = false,
+    this.onToggleFocusMode,
     this.onToggleInspector,
     this.onOpenCommandPalette,
     this.onOpenGroupWorkspace,
@@ -35,6 +37,8 @@ class ThreadScreen extends StatefulWidget {
   final Widget? leadingWidget;
   final VoidCallback? onOpenSettings;
   final bool inspectorOpen;
+  final bool focusMode;
+  final VoidCallback? onToggleFocusMode;
   final VoidCallback? onToggleInspector;
   final VoidCallback? onOpenCommandPalette;
   final VoidCallback? onOpenGroupWorkspace;
@@ -50,8 +54,14 @@ class _ThreadScreenState extends State<ThreadScreen> {
 
   bool _wasKeyboardOpen = false;
   bool _userScrolledUp = false;
+  bool _errorExpanded = false;
+  bool _approvalExpanded = false;
   int _lastTimelineFingerprint = 0;
   DateTime _lastStreamScrollAt = DateTime.fromMillisecondsSinceEpoch(0);
+  bool _scrollScheduled = false;
+  bool _pendingScrollImmediate = false;
+  int _groupedCacheFp = 0;
+  List<TimelineRenderEntry> _groupedCache = const [];
 
   @override
   void initState() {
@@ -86,7 +96,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
   void _onStreamTick() {
     if (_userScrolledUp || !_scroll.hasClients) return;
     final now = DateTime.now();
-    if (now.difference(_lastStreamScrollAt).inMilliseconds < 80) return;
+    if (now.difference(_lastStreamScrollAt).inMilliseconds < 95) return;
     _lastStreamScrollAt = now;
     _scrollToBottom(immediate: true);
   }
@@ -106,9 +116,9 @@ class _ThreadScreenState extends State<ThreadScreen> {
     final last = tl.lastOrNull;
     final fp = Object.hash(
       tl.length,
-      last?.content.length ?? 0,
-      last?.thought.length ?? 0,
+      last?.id ?? '',
       last?.status ?? '',
+      last?.isStreaming ?? false,
     );
     if (fp != _lastTimelineFingerprint) {
       _lastTimelineFingerprint = fp;
@@ -137,15 +147,23 @@ class _ThreadScreenState extends State<ThreadScreen> {
   }
 
   void _scrollToBottom({bool immediate = false}) {
+    _pendingScrollImmediate = _pendingScrollImmediate || immediate;
+    if (_scrollScheduled) return;
+    _scrollScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!_scroll.hasClients) return;
-      final target = _scroll.position.maxScrollExtent + 140;
-      if (immediate) {
-        _scroll.jumpTo(target.clamp(0.0, _scroll.position.maxScrollExtent));
+      _scrollScheduled = false;
+      final useImmediate = _pendingScrollImmediate;
+      _pendingScrollImmediate = false;
+      if (!mounted || !_scroll.hasClients) return;
+      final maxExtent = _scroll.position.maxScrollExtent;
+      final delta = (maxExtent - _scroll.position.pixels).abs();
+      if (delta < 2.0) return;
+      if (useImmediate) {
+        _scroll.jumpTo(maxExtent);
       } else {
         _scroll.animateTo(
-          target,
-          duration: const Duration(milliseconds: 220),
+          maxExtent,
+          duration: const Duration(milliseconds: 200),
           curve: Curves.easeOut,
         );
       }
@@ -264,14 +282,14 @@ class _ThreadScreenState extends State<ThreadScreen> {
   }) {
     final isMac = Platform.isMacOS;
     final mod = isMac ? '⌘' : 'Ctrl+';
-    final topPad = isMac ? 28.0 : 8.0;
 
     return Container(
+      height: T3Colors.compactHeaderHeight,
       padding: EdgeInsets.fromLTRB(
-        widget.leadingWidget != null ? 8 : 20,
-        topPad,
-        14,
+        widget.leadingWidget != null ? 6 : 16,
+        0,
         10,
+        0,
       ),
       decoration: BoxDecoration(
         color: T3Colors.canvas(context),
@@ -283,191 +301,155 @@ class _ThreadScreenState extends State<ThreadScreen> {
         children: [
           if (widget.leadingWidget != null) ...[
             widget.leadingWidget!,
-            const SizedBox(width: 4),
+            const SizedBox(width: 2),
           ],
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  session?.title ?? 'Không gian làm việc AI',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.25,
-                    color: T3Colors.ink(context),
+            child: Tooltip(
+              message:
+                  '${st.activeHost?.name ?? 'Chưa chọn máy'} · ${session?.projectLabel ?? 'Sẵn sàng nhận lệnh'}',
+              waitDuration: const Duration(milliseconds: 500),
+              child: Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      session?.title ?? 'Không gian làm việc AI',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: -0.2,
+                        color: T3Colors.ink(context),
+                      ),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 2),
-                Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        '${st.activeHost?.name ?? 'Chưa chọn máy'} · ${session?.projectLabel ?? 'Sẵn sàng nhận lệnh'}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: T3Colors.inkSecondary(context),
+                  if (git != null && git.isGit) ...[
+                    const SizedBox(width: 8),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(6),
+                      onTap: () => _showGitFilesDialog(
+                        git,
+                        session?.projectLabel ?? 'Git',
+                      ),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: T3Colors.elevated(context),
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(
+                            color: T3Colors.border(context),
+                            width: 0.7,
+                          ),
+                        ),
+                        child: Text(
+                          git.changedCount > 0
+                              ? '⎇ ${git.branch} (${git.changedCount})'
+                              : '⎇ ${git.branch}',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontFamily: T3Colors.monoFontFamily,
+                            fontFamilyFallback: T3Colors.monoFontFallback,
+                            fontWeight: FontWeight.w600,
+                            fontFeatures: T3Colors.tabularDigits,
+                            color: git.changedCount > 0
+                                ? T3Colors.amberOf(context)
+                                : T3Colors.inkSecondary(context),
+                          ),
                         ),
                       ),
                     ),
-                    if (git != null && git.isGit) ...[
-                      const SizedBox(width: 8),
-                      InkWell(
-                        borderRadius: BorderRadius.circular(6),
-                        onTap: () => _showGitFilesDialog(
-                          git,
-                          session?.projectLabel ?? 'Git',
-                        ),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 7,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: T3Colors.elevated(context),
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(
-                              color: T3Colors.border(context),
-                              width: 0.75,
-                            ),
-                          ),
-                          child: Text(
-                            git.changedCount > 0
-                                ? '⎇ ${git.branch} (${git.changedCount})'
-                                : '⎇ ${git.branch}',
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontFamily: T3Colors.monoFontFamily,
-                              fontFamilyFallback: T3Colors.monoFontFallback,
-                              fontWeight: FontWeight.w600,
-                              fontFeatures: T3Colors.tabularDigits,
-                              color: git.changedCount > 0
-                                  ? T3Colors.amberOf(context)
-                                  : T3Colors.inkSecondary(context),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
                   ],
-                ),
-              ],
+                ],
+              ),
             ),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 8),
           if (session != null) ...[
             UnifiedAgentSwitcherButton(state: st),
-            const SizedBox(width: 6),
+            const SizedBox(width: 4),
           ],
-          // Logical toolbar group (max 3 actions per `toolbars.md › Item groupings`)
-          if (widget.onOpenCommandPalette != null) ...[
-            Tooltip(
-              message: 'Bảng lệnh nhanh (${mod}K)',
-              child: InkWell(
-                borderRadius: BorderRadius.circular(8),
-                onTap: widget.onOpenCommandPalette,
-                child: Container(
-                  height: 32,
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  decoration: BoxDecoration(
-                    color: T3Colors.elevated(context),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: T3Colors.border(context),
-                      width: 0.75,
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        CupertinoIcons.search,
-                        size: 13.5,
-                        color: T3Colors.inkSecondary(context),
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        '${mod}K',
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
-                          color: T3Colors.inkSecondary(context),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+          if (widget.leadingWidget != null && widget.onOpenCommandPalette != null)
+            IconButton(
+              tooltip: 'Bảng lệnh nhanh (${mod}K)',
+              visualDensity: VisualDensity.compact,
+              constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+              padding: EdgeInsets.zero,
+              onPressed: widget.onOpenCommandPalette,
+              icon: Icon(
+                CupertinoIcons.search,
+                size: 15.5,
+                color: T3Colors.inkSecondary(context),
               ),
             ),
-            const SizedBox(width: 6),
-          ],
-          Tooltip(
-            message: 'Hội thoại giọng nói 2 chiều với AI',
-            child: InkWell(
-              borderRadius: BorderRadius.circular(8),
-              onTap: () => showVoiceConversationSheet(context, state: st),
-              child: Container(
-                height: 32,
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                decoration: BoxDecoration(
-                  color: T3Colors.activeWash(context),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      CupertinoIcons.waveform,
-                      size: 14.5,
-                      color: accent,
-                    ),
-                    const SizedBox(width: 5),
-                    Text(
-                      'Nói với AI',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: accent,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+          IconButton(
+            tooltip: 'Hội thoại giọng nói 2 chiều với AI',
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+            padding: EdgeInsets.zero,
+            onPressed: () => showVoiceConversationSheet(context, state: st),
+            icon: Icon(
+              CupertinoIcons.waveform,
+              size: 15.5,
+              color: accent,
             ),
           ),
-          if (widget.onToggleInspector != null) ...[
-            const SizedBox(width: 6),
+          if (widget.onToggleFocusMode != null)
+            IconButton(
+              tooltip: widget.focusMode
+                  ? 'Thoát chế độ Tập trung ($mod⇧F)'
+                  : 'Chế độ Tập trung ($mod⇧F)',
+              visualDensity: VisualDensity.compact,
+              constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+              padding: EdgeInsets.zero,
+              style: IconButton.styleFrom(
+                backgroundColor: widget.focusMode
+                    ? T3Colors.activeWash(context)
+                    : Colors.transparent,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(7),
+                ),
+              ),
+              onPressed: widget.onToggleFocusMode,
+              icon: Icon(
+                widget.focusMode
+                    ? CupertinoIcons.arrow_down_right_arrow_up_left
+                    : CupertinoIcons.arrow_up_left_arrow_down_right,
+                size: 14.5,
+                color: widget.focusMode
+                    ? accent
+                    : T3Colors.inkSecondary(context),
+              ),
+            ),
+          if (widget.onToggleInspector != null)
             IconButton(
               tooltip: widget.inspectorOpen
                   ? 'Ẩn Bảng ngữ cảnh (${mod}I)'
                   : 'Hiện Bảng ngữ cảnh (${mod}I)',
               visualDensity: VisualDensity.compact,
-              constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+              constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
               padding: EdgeInsets.zero,
               style: IconButton.styleFrom(
                 backgroundColor: widget.inspectorOpen
                     ? T3Colors.activeWash(context)
                     : Colors.transparent,
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(7),
                 ),
               ),
               onPressed: widget.onToggleInspector,
               icon: Icon(
                 CupertinoIcons.sidebar_right,
-                size: 16.5,
+                size: 15.5,
                 color: widget.inspectorOpen
                     ? accent
                     : T3Colors.inkSecondary(context),
               ),
-            ),
-          ] else if (!widget.embeddedInTab) ...[
-            const SizedBox(width: 4),
+            )
+          else if (!widget.embeddedInTab) ...[
+            const SizedBox(width: 2),
             IconButton(
               tooltip: 'Chọn máy',
               onPressed: () => showMachinePickerSheet(
@@ -477,7 +459,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
               ),
               icon: Icon(
                 iconForAgentOs(st.activeHost?.osLabel ?? ''),
-                size: 18,
+                size: 17,
                 color: T3Colors.inkSecondary(context),
               ),
             ),
@@ -492,7 +474,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
                   : null,
               icon: Icon(
                 CupertinoIcons.square_pencil,
-                size: 18,
+                size: 17,
                 color: T3Colors.ink(context),
               ),
             ),
@@ -861,33 +843,74 @@ class _ThreadScreenState extends State<ThreadScreen> {
               Expanded(
                 child: Center(
                   child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 840),
+                    constraints: const BoxConstraints(
+                      maxWidth: T3Colors.chatContentMaxWidth,
+                    ),
                     child: Stack(
                       children: [
-                        st.timeline.isEmpty
-                            ? _buildEmptyStudioState(
-                                context,
-                                st: st,
-                                session: session,
-                                accent: accent,
-                              )
-                            : ListView.separated(
+                        if (st.timeline.isEmpty)
+                          _buildEmptyStudioState(
+                            context,
+                            st: st,
+                            session: session,
+                            accent: accent,
+                          )
+                        else
+                          Builder(
+                            builder: (_) {
+                              final tl = st.timeline;
+                              final last = tl.lastOrNull;
+                              final fp = Object.hash(
+                                tl.length,
+                                tl.firstOrNull?.id ?? '',
+                                last?.id ?? '',
+                                last?.status ?? '',
+                                last?.isStreaming ?? false,
+                              );
+                              if (fp != _groupedCacheFp) {
+                                _groupedCacheFp = fp;
+                                _groupedCache = groupTimelineEntries(tl);
+                              }
+                              final grouped = _groupedCache;
+                              return ListView.separated(
                                 controller: _scroll,
                                 keyboardDismissBehavior:
                                     ScrollViewKeyboardDismissBehavior.onDrag,
                                 padding:
-                                    const EdgeInsets.fromLTRB(24, 20, 24, 28),
-                                itemCount: st.timeline.length,
+                                    const EdgeInsets.fromLTRB(20, 14, 20, 18),
+                                itemCount: grouped.length,
                                 separatorBuilder: (_, __) =>
-                                    const SizedBox(height: 18),
-                                itemBuilder: (_, idx) => RepaintBoundary(
-                                  child: ChatTimelineBubble(
-                                    item: st.timeline[idx],
-                                    accent: accent,
-                                    streamTick: st.streamTick,
-                                  ),
-                                ),
-                              ),
+                                    const SizedBox(height: 12),
+                                itemBuilder: (_, idx) {
+                                  final entry = grouped[idx];
+                                  final entryKey = switch (entry) {
+                                    SingleTimelineEntry(:final item) =>
+                                      ValueKey('single:${item.id}'),
+                                    ToolGroupTimelineEntry(:final items) =>
+                                      ValueKey('group:${items.first.id}'),
+                                  };
+                                  return RepaintBoundary(
+                                    key: entryKey,
+                                    child: switch (entry) {
+                                      SingleTimelineEntry(:final item) =>
+                                        ChatTimelineBubble(
+                                          item: item,
+                                          accent: accent,
+                                          streamTick: st.streamTick,
+                                          baseUrl: st.baseUrl,
+                                          authToken: st.token,
+                                        ),
+                                      ToolGroupTimelineEntry(:final items) =>
+                                        ToolActivityGroupCard(
+                                          items: items,
+                                          accent: accent,
+                                        ),
+                                    },
+                                  );
+                                },
+                              );
+                            },
+                          ),
                         if (_userScrolledUp && st.timeline.isNotEmpty)
                           Positioned(
                             right: 18,
@@ -934,32 +957,22 @@ class _ThreadScreenState extends State<ThreadScreen> {
                   ),
                 ),
               ),
-              if (liveLabel.isNotEmpty)
-                Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 840),
-                    child: LiveAgentStatusBanner(
-                      label: liveLabel,
-                      engine: session?.engine ?? st.selectedEngine,
-                      accent: accent,
-                      onStop: st.stopActiveRun,
-                      canStop: st.isRunning,
-                    ),
-                  ),
-                ),
+              // Compact single-line expandable error / approval bars (no more 300px bottom stack!)
               if (st.activeErrorMessage != null)
                 Center(
                   child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 840),
+                    constraints: const BoxConstraints(
+                      maxWidth: T3Colors.chatContentMaxWidth,
+                    ),
                     child: Container(
-                      margin: const EdgeInsets.fromLTRB(20, 4, 20, 6),
+                      margin: const EdgeInsets.fromLTRB(16, 2, 16, 4),
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 9,
+                        horizontal: 10,
+                        vertical: 5,
                       ),
                       decoration: BoxDecoration(
-                        color: T3Colors.redOf(context).withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(12),
+                        color: T3Colors.redOf(context).withValues(alpha: 0.11),
+                        borderRadius: BorderRadius.circular(10),
                         border: Border.all(
                           color:
                               T3Colors.redOf(context).withValues(alpha: 0.35),
@@ -975,16 +988,40 @@ class _ThreadScreenState extends State<ThreadScreen> {
                               Icon(
                                 CupertinoIcons.exclamationmark_triangle_fill,
                                 color: T3Colors.redOf(context),
-                                size: 16,
+                                size: 14,
                               ),
-                              const SizedBox(width: 9),
+                              const SizedBox(width: 7),
                               Expanded(
-                                child: Text(
-                                  st.activeErrorMessage!,
-                                  style: TextStyle(
-                                    fontSize: 12.5,
-                                    color: T3Colors.ink(context),
+                                child: InkWell(
+                                  onTap: () => setState(
+                                    () => _errorExpanded = !_errorExpanded,
                                   ),
+                                  child: Text(
+                                    st.activeErrorMessage!,
+                                    maxLines: _errorExpanded ? 6 : 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: T3Colors.ink(context),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              TextButton(
+                                style: TextButton.styleFrom(
+                                  minimumSize: const Size(0, 26),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 7,
+                                  ),
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                ),
+                                onPressed: () => setState(
+                                  () => _errorExpanded = !_errorExpanded,
+                                ),
+                                child: Text(
+                                  _errorExpanded ? 'Thu gọn' : 'Chi tiết',
+                                  style: const TextStyle(fontSize: 11.5),
                                 ),
                               ),
                               if (st.activeErrorMessage!
@@ -995,6 +1032,14 @@ class _ThreadScreenState extends State<ThreadScreen> {
                                       .toLowerCase()
                                       .contains('xác thực'))
                                 TextButton(
+                                  style: TextButton.styleFrom(
+                                    minimumSize: const Size(0, 26),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 7,
+                                    ),
+                                    tapTargetSize:
+                                        MaterialTapTargetSize.shrinkWrap,
+                                  ),
                                   onPressed: st.isReconnectingEngine
                                       ? null
                                       : () =>
@@ -1003,25 +1048,38 @@ class _ThreadScreenState extends State<ThreadScreen> {
                                     st.isReconnectingEngine
                                         ? 'Đang nối…'
                                         : 'Reset ACP',
+                                    style: const TextStyle(fontSize: 11.5),
                                   ),
                                 ),
-                              TextButton(
+                              IconButton(
+                                tooltip: 'Đóng lỗi',
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(
+                                  minWidth: 26,
+                                  minHeight: 26,
+                                ),
                                 onPressed: st.dismissActiveError,
-                                child: const Text('Đóng'),
+                                icon: Icon(
+                                  CupertinoIcons.xmark,
+                                  size: 13,
+                                  color: T3Colors.inkSecondary(context),
+                                ),
                               ),
                             ],
                           ),
-                          if (st.activeErrorLooksLikeQuota && session != null) ...[
-                            const SizedBox(height: 6),
+                          if ((_errorExpanded || st.activeErrorLooksLikeQuota) &&
+                              st.activeErrorLooksLikeQuota &&
+                              session != null) ...[
+                            const SizedBox(height: 5),
                             Wrap(
                               spacing: 6,
-                              runSpacing: 6,
+                              runSpacing: 4,
                               crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
                                 Text(
-                                  '⚡ Chuyển tiếp ngay (giữ nguyên dự án):',
+                                  'Chuyển tiếp ngay:',
                                   style: TextStyle(
-                                    fontSize: 12,
+                                    fontSize: 11.5,
                                     fontWeight: FontWeight.w600,
                                     color: T3Colors.ink(context),
                                   ),
@@ -1029,11 +1087,12 @@ class _ThreadScreenState extends State<ThreadScreen> {
                                 for (final target in AgentEngineId.values
                                     .where((e) => e != session.engine))
                                   ActionChip(
+                                    visualDensity: VisualDensity.compact,
                                     label: Text(
                                       st.isHandingOff
                                           ? 'Đang chuyển…'
                                           : '→ ${target.shortLabel}',
-                                      style: const TextStyle(fontSize: 12),
+                                      style: const TextStyle(fontSize: 11.5),
                                     ),
                                     onPressed: st.isHandingOff
                                         ? null
@@ -1054,7 +1113,9 @@ class _ThreadScreenState extends State<ThreadScreen> {
               if (st.pendingApprovals.isNotEmpty)
                 Center(
                   child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 840),
+                    constraints: const BoxConstraints(
+                      maxWidth: T3Colors.chatContentMaxWidth,
+                    ),
                     child: Builder(
                       builder: (_) {
                         final target = approvals.isNotEmpty
@@ -1062,42 +1123,147 @@ class _ThreadScreenState extends State<ThreadScreen> {
                             : st.pendingApprovals.first;
                         final total = st.pendingApprovals.length;
                         final amber = T3Colors.amberOf(context);
-                        return Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (total > 1 || target.sessionId != sid)
-                              Padding(
-                                padding:
-                                    const EdgeInsets.fromLTRB(20, 4, 20, 0),
-                                child: Row(
-                                  children: [
-                                    Icon(
-                                      CupertinoIcons
-                                          .exclamationmark_shield_fill,
-                                      size: 13,
-                                      color: amber,
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Expanded(
-                                      child: Text(
-                                        target.sessionId != sid
-                                            ? 'Yêu cầu duyệt từ phiên nền'
-                                            : 'Còn $total yêu cầu chờ duyệt',
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w600,
-                                          color: amber,
-                                        ),
+                        return Container(
+                          margin: const EdgeInsets.fromLTRB(16, 2, 16, 4),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: amber.withValues(alpha: 0.11),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: amber.withValues(alpha: 0.42),
+                              width: 0.8,
+                            ),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Row(
+                                children: [
+                                  Icon(
+                                    CupertinoIcons.hand_raised_fill,
+                                    size: 13.5,
+                                    color: amber,
+                                  ),
+                                  const SizedBox(width: 7),
+                                  Expanded(
+                                    child: Text(
+                                      total > 1
+                                          ? '${target.engine.shortLabel}: ${target.title} (+${total - 1})'
+                                          : '${target.engine.shortLabel}: ${target.title}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: T3Colors.ink(context),
                                       ),
                                     ),
-                                  ],
-                                ),
+                                  ),
+                                  if (target.command.isNotEmpty)
+                                    TextButton(
+                                      style: TextButton.styleFrom(
+                                        minimumSize: const Size(0, 26),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 7,
+                                        ),
+                                        tapTargetSize:
+                                            MaterialTapTargetSize.shrinkWrap,
+                                      ),
+                                      onPressed: () => setState(
+                                        () => _approvalExpanded =
+                                            !_approvalExpanded,
+                                      ),
+                                      child: Text(
+                                        _approvalExpanded ? 'Ẩn' : 'Lệnh',
+                                        style: const TextStyle(fontSize: 11.5),
+                                      ),
+                                    ),
+                                  const SizedBox(width: 4),
+                                  FilledButton(
+                                    style: FilledButton.styleFrom(
+                                      backgroundColor: accent,
+                                      foregroundColor:
+                                          T3Colors.onAccent(context),
+                                      minimumSize: const Size(0, 26),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                      ),
+                                      tapTargetSize:
+                                          MaterialTapTargetSize.shrinkWrap,
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(7),
+                                      ),
+                                    ),
+                                    onPressed: () =>
+                                        st.respondApproval(target, 'once'),
+                                    child: const Text(
+                                      'Cho phép',
+                                      style: TextStyle(fontSize: 11.5),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  OutlinedButton(
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: T3Colors.redOf(context),
+                                      side: BorderSide(
+                                        color: T3Colors.redOf(context)
+                                            .withValues(alpha: 0.45),
+                                      ),
+                                      minimumSize: const Size(0, 26),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 9,
+                                      ),
+                                      tapTargetSize:
+                                          MaterialTapTargetSize.shrinkWrap,
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(7),
+                                      ),
+                                    ),
+                                    onPressed: () =>
+                                        st.respondApproval(target, 'deny'),
+                                    child: const Text(
+                                      'Từ chối',
+                                      style: TextStyle(fontSize: 11.5),
+                                    ),
+                                  ),
+                                ],
                               ),
-                            InlineApprovalCard(
-                              approval: target,
-                              onDecision: (c) => st.respondApproval(target, c),
-                            ),
-                          ],
+                              if (_approvalExpanded &&
+                                  target.command.isNotEmpty) ...[
+                                const SizedBox(height: 6),
+                                Container(
+                                  width: double.infinity,
+                                  padding: const EdgeInsets.all(8),
+                                  constraints:
+                                      const BoxConstraints(maxHeight: 120),
+                                  decoration: BoxDecoration(
+                                    color: T3Colors.codeBg(context),
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(
+                                      color: T3Colors.border(context),
+                                      width: 0.65,
+                                    ),
+                                  ),
+                                  child: SingleChildScrollView(
+                                    child: SelectableText(
+                                      target.command,
+                                      style: TextStyle(
+                                        fontFamily: T3Colors.monoFontFamily,
+                                        fontFamilyFallback:
+                                            T3Colors.monoFontFallback,
+                                        fontSize: 11.5,
+                                        color: T3Colors.ink(context),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
                         );
                       },
                     ),
@@ -1105,12 +1271,13 @@ class _ThreadScreenState extends State<ThreadScreen> {
                 ),
               Center(
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 840),
+                  constraints: const BoxConstraints(maxWidth: 1080),
                   child: T3Composer(
                     controller: _input,
                     focusNode: _inputFocus,
                     state: st,
                     sendOnEnter: widget.sendOnEnter,
+                    liveStatusLabel: liveLabel,
                     onSend: _send,
                     onStop: st.stopActiveRun,
                   ),

@@ -371,6 +371,8 @@ class GroupWorkspaceView extends StatefulWidget {
     this.sendOnEnter = true,
     this.leadingWidget,
     this.inspectorOpen = false,
+    this.focusMode = false,
+    this.onToggleFocusMode,
     this.onToggleInspector,
     this.onOpenCommandPalette,
     this.onCreateGroup,
@@ -381,6 +383,8 @@ class GroupWorkspaceView extends StatefulWidget {
   final bool sendOnEnter;
   final Widget? leadingWidget;
   final bool inspectorOpen;
+  final bool focusMode;
+  final VoidCallback? onToggleFocusMode;
   final VoidCallback? onToggleInspector;
   final VoidCallback? onOpenCommandPalette;
   final VoidCallback? onCreateGroup;
@@ -484,15 +488,15 @@ class _GroupWorkspaceViewState extends State<GroupWorkspaceView> {
   }) {
     final isMac = Platform.isMacOS;
     final mod = isMac ? '⌘' : 'Ctrl+';
-    final topPad = isMac ? 28.0 : 8.0;
     final room = detail?.room;
 
     return Container(
+      height: T3Colors.compactHeaderHeight,
       padding: EdgeInsets.fromLTRB(
-        widget.leadingWidget != null ? 8 : 20,
-        topPad,
-        14,
+        widget.leadingWidget != null ? 6 : 16,
+        0,
         10,
+        0,
       ),
       decoration: BoxDecoration(
         color: T3Colors.canvas(context),
@@ -504,146 +508,164 @@ class _GroupWorkspaceViewState extends State<GroupWorkspaceView> {
         children: [
           if (widget.leadingWidget != null) ...[
             widget.leadingWidget!,
-            const SizedBox(width: 4),
+            const SizedBox(width: 2),
           ],
           Container(
-            width: 30,
-            height: 30,
+            width: 26,
+            height: 26,
             decoration: BoxDecoration(
               color: T3Colors.activeWash(context),
-              borderRadius: BorderRadius.circular(9),
+              borderRadius: BorderRadius.circular(8),
             ),
             child: Icon(
               CupertinoIcons.person_3_fill,
-              size: 15,
+              size: 13.5,
               color: accent,
             ),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 8),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  room?.name ?? 'Nhóm AI đa máy',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.25,
-                    color: T3Colors.ink(context),
+            child: Tooltip(
+              message: room != null
+                  ? '${detail!.members.length} máy · ${room.dispatchModeLabel}'
+                  : 'Chọn một Nhóm AI bên trái hoặc tạo Nhóm mới',
+              waitDuration: const Duration(milliseconds: 500),
+              child: Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      room?.name ?? 'Nhóm AI đa máy',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: -0.2,
+                        color: T3Colors.ink(context),
+                      ),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  room != null
-                      ? '${detail!.members.length} máy · ${room.dispatchModeLabel} · Tự động hỗ trợ biên dịch chéo'
-                      : 'Chọn một Nhóm AI bên trái hoặc tạo Nhóm mới để các máy phối hợp cùng nhau',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: T3Colors.inkSecondary(context),
-                  ),
-                ),
-              ],
+                  if (room != null) ...[
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: T3Colors.elevated(context),
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(
+                          color: T3Colors.border(context),
+                          width: 0.7,
+                        ),
+                      ),
+                      child: Text(
+                        '${detail!.members.length} máy',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          fontFeatures: T3Colors.tabularDigits,
+                          color: T3Colors.inkSecondary(context),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
             ),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 8),
           if (room != null && room.isRunning) ...[
             FilledButton.icon(
               style: FilledButton.styleFrom(
                 backgroundColor: T3Colors.redOf(context),
                 foregroundColor: Colors.white,
-                minimumSize: const Size(32, 32),
-                padding: const EdgeInsets.symmetric(horizontal: 10),
+                minimumSize: const Size(0, 28),
+                padding: const EdgeInsets.symmetric(horizontal: 9),
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(7),
                 ),
               ),
               onPressed: () => unawaited(st.stopGroupRoom(room.roomId)),
-              icon: const Icon(CupertinoIcons.stop_fill, size: 12),
-              label: const Text('Dừng nhóm', style: TextStyle(fontSize: 12)),
+              icon: const Icon(CupertinoIcons.stop_fill, size: 11),
+              label: const Text('Dừng', style: TextStyle(fontSize: 11.5)),
             ),
-            const SizedBox(width: 6),
+            const SizedBox(width: 4),
           ] else if (room != null) ...[
             IconButton(
               tooltip: 'Chỉnh sửa thành viên & cấu hình Nhóm',
               visualDensity: VisualDensity.compact,
-              constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+              constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
               padding: EdgeInsets.zero,
               onPressed: widget.onEditActiveGroup,
               icon: Icon(
                 CupertinoIcons.slider_horizontal_3,
-                size: 16,
+                size: 15.5,
                 color: T3Colors.inkSecondary(context),
               ),
             ),
-            const SizedBox(width: 4),
           ],
-          if (widget.onOpenCommandPalette != null) ...[
-            Tooltip(
-              message: 'Bảng lệnh nhanh (${mod}K)',
-              child: InkWell(
-                borderRadius: BorderRadius.circular(8),
-                onTap: widget.onOpenCommandPalette,
-                child: Container(
-                  height: 32,
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  decoration: BoxDecoration(
-                    color: T3Colors.elevated(context),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: T3Colors.border(context),
-                      width: 0.75,
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        CupertinoIcons.search,
-                        size: 13.5,
-                        color: T3Colors.inkSecondary(context),
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        '${mod}K',
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
-                          color: T3Colors.inkSecondary(context),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+          if (widget.onOpenCommandPalette != null)
+            IconButton(
+              tooltip: 'Bảng lệnh nhanh ($mod${'K'})',
+              visualDensity: VisualDensity.compact,
+              constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+              padding: EdgeInsets.zero,
+              onPressed: widget.onOpenCommandPalette,
+              icon: Icon(
+                CupertinoIcons.search,
+                size: 15.5,
+                color: T3Colors.inkSecondary(context),
               ),
             ),
-            const SizedBox(width: 6),
-          ],
+          if (widget.onToggleFocusMode != null)
+            IconButton(
+              tooltip: widget.focusMode
+                  ? 'Thoát chế độ Tập trung ($mod⇧F)'
+                  : 'Chế độ Tập trung ($mod⇧F)',
+              visualDensity: VisualDensity.compact,
+              constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+              padding: EdgeInsets.zero,
+              style: IconButton.styleFrom(
+                backgroundColor: widget.focusMode
+                    ? T3Colors.activeWash(context)
+                    : Colors.transparent,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(7),
+                ),
+              ),
+              onPressed: widget.onToggleFocusMode,
+              icon: Icon(
+                widget.focusMode
+                    ? CupertinoIcons.arrow_down_right_arrow_up_left
+                    : CupertinoIcons.arrow_up_left_arrow_down_right,
+                size: 14.5,
+                color: widget.focusMode
+                    ? accent
+                    : T3Colors.inkSecondary(context),
+              ),
+            ),
           if (widget.onToggleInspector != null)
             IconButton(
               tooltip: widget.inspectorOpen
-                  ? 'Ẩn Bảng thành viên & Tiến độ (${mod}I)'
-                  : 'Hiện Bảng thành viên & Tiến độ (${mod}I)',
+                  ? 'Ẩn Bảng thành viên & Tiến độ ($mod${'I'})'
+                  : 'Hiện Bảng thành viên & Tiến độ ($mod${'I'})',
               visualDensity: VisualDensity.compact,
-              constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+              constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
               padding: EdgeInsets.zero,
               style: IconButton.styleFrom(
                 backgroundColor: widget.inspectorOpen
                     ? T3Colors.activeWash(context)
                     : Colors.transparent,
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(7),
                 ),
               ),
               onPressed: widget.onToggleInspector,
               icon: Icon(
                 CupertinoIcons.sidebar_right,
-                size: 16.5,
+                size: 15.5,
                 color: widget.inspectorOpen
                     ? accent
                     : T3Colors.inkSecondary(context),
@@ -665,7 +687,7 @@ class _GroupWorkspaceViewState extends State<GroupWorkspaceView> {
     }
 
     return Container(
-      height: 44,
+      height: 36,
       decoration: BoxDecoration(
         color: T3Colors.canvas(context),
         border: Border(
@@ -674,7 +696,7 @@ class _GroupWorkspaceViewState extends State<GroupWorkspaceView> {
       ),
       child: ListView(
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
         children: [
           _MentionChip(
             icon: CupertinoIcons.speaker_2_fill,
@@ -941,149 +963,251 @@ class _GroupWorkspaceViewState extends State<GroupWorkspaceView> {
     Color accent,
   ) {
     final room = detail.room;
+    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 6, 20, 14),
+      padding: const EdgeInsets.fromLTRB(16, 2, 16, 10),
       child: T3Colors.liquidGlass(
         context,
-        borderRadius: BorderRadius.circular(18),
-        padding: const EdgeInsets.fromLTRB(12, 8, 10, 8),
-        borderColor: _inputFocused ? accent.withValues(alpha: 0.50) : null,
+        borderRadius: BorderRadius.circular(14),
+        padding: EdgeInsets.zero,
+        borderColor: _inputFocused
+            ? accent.withValues(alpha: 0.52)
+            : (room.isRunning ? accent.withValues(alpha: 0.34) : null),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Focus(
-              onKeyEvent: (_, event) {
-                if (event is! KeyDownEvent) return KeyEventResult.ignored;
-                final isEnter = event.logicalKey == LogicalKeyboardKey.enter ||
-                    event.logicalKey == LogicalKeyboardKey.numpadEnter;
-                if (!isEnter) return KeyEventResult.ignored;
-
-                final pressed = HardwareKeyboard.instance.logicalKeysPressed;
-                final shift = pressed.contains(LogicalKeyboardKey.shiftLeft) ||
-                    pressed.contains(LogicalKeyboardKey.shiftRight);
-                final metaOrCtrl = pressed.contains(LogicalKeyboardKey.metaLeft) ||
-                    pressed.contains(LogicalKeyboardKey.metaRight) ||
-                    pressed.contains(LogicalKeyboardKey.controlLeft) ||
-                    pressed.contains(LogicalKeyboardKey.controlRight);
-
-                if (metaOrCtrl || (widget.sendOnEnter && !shift)) {
-                  if (!_sending && !room.isRunning) {
-                    unawaited(_sendMessage(room.roomId));
-                  }
-                  return KeyEventResult.handled;
-                }
-                return KeyEventResult.ignored;
-              },
-              child: TextField(
-                controller: _inputCtrl,
-                focusNode: _inputFocus,
-                minLines: 1,
-                maxLines: 6,
-                keyboardType: TextInputType.multiline,
-                textInputAction: TextInputAction.newline,
-                style: TextStyle(
-                  fontSize: 14,
-                  height: 1.45,
-                  color: T3Colors.ink(context),
-                ),
-                decoration: InputDecoration(
-                  isDense: true,
-                  border: InputBorder.none,
-                  contentPadding:
-                      const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-                  hintText:
-                      'Giao việc cho Nhóm "${room.name}" (Enter gửi · Shift+Enter xuống dòng · dùng @all hoặc @tên_máy)…',
-                  hintStyle: TextStyle(
-                    fontSize: 13.5,
-                    color: T3Colors.inkMuted(context),
+            if (room.isRunning) ...[
+              if (!reduceMotion)
+                SizedBox(
+                  height: 2,
+                  child: LinearProgressIndicator(
+                    backgroundColor: accent.withValues(alpha: 0.12),
+                    valueColor: AlwaysStoppedAnimation<Color>(accent),
                   ),
                 ),
-              ),
-            ),
-            const SizedBox(height: 6),
-            Row(
-              children: [
-                InkWell(
-                  borderRadius: BorderRadius.circular(8),
-                  onTap: () => _insertMention('all'),
-                  child: Container(
-                    height: 32,
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    decoration: BoxDecoration(
-                      color: T3Colors.elevated(context),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    alignment: Alignment.center,
-                    child: Text(
-                      '@all',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: accent,
-                      ),
+              Container(
+                height: 26,
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: 0.08),
+                  border: Border(
+                    bottom: BorderSide(
+                      color: accent.withValues(alpha: 0.16),
+                      width: 0.65,
                     ),
                   ),
                 ),
-                const SizedBox(width: 8),
-                Flexible(
-                  child: Text(
-                    '${detail.members.length} máy · ${room.dispatchModeLabel}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: T3Colors.inkSecondary(context),
-                    ),
-                  ),
-                ),
-                const Spacer(),
-                if (room.isRunning)
-                  SizedBox(
-                    width: 34,
-                    height: 34,
-                    child: IconButton.filled(
-                      padding: EdgeInsets.zero,
-                      style: IconButton.styleFrom(
-                        backgroundColor: T3Colors.redOf(context),
-                        foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
+                child: Row(
+                  children: [
+                    if (reduceMotion)
+                      Icon(CupertinoIcons.sparkles, size: 11.5, color: accent)
+                    else
+                      SizedBox(
+                        width: 10,
+                        height: 10,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 1.5,
+                          color: accent,
                         ),
                       ),
-                      tooltip: 'Dừng nhóm',
-                      onPressed: () => unawaited(st.stopGroupRoom(room.roomId)),
-                      icon: const Icon(CupertinoIcons.stop_fill, size: 13.5),
+                    const SizedBox(width: 7),
+                    Expanded(
+                      child: Text(
+                        'Các máy trong Nhóm AI đang phối hợp xử lý song song…',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w500,
+                          color: T3Colors.ink(context),
+                        ),
+                      ),
                     ),
-                  )
-                else
-                  Material(
-                    color: accent,
-                    borderRadius: BorderRadius.circular(10),
-                    clipBehavior: Clip.antiAlias,
-                    child: InkWell(
-                      onTap: _sending
-                          ? null
-                          : () => unawaited(_sendMessage(room.roomId)),
-                      child: SizedBox(
-                        width: 34,
-                        height: 34,
-                        child: _sending
-                            ? const Padding(
-                                padding: EdgeInsets.all(8),
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: Colors.white,
-                                ),
-                              )
-                            : Icon(
-                                CupertinoIcons.arrow_up,
-                                size: 16,
-                                color: T3Colors.onAccent(context),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(6),
+                      onTap: () => unawaited(st.stopGroupRoom(room.roomId)),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              CupertinoIcons.stop_fill,
+                              size: 9.5,
+                              color: T3Colors.redOf(context),
+                            ),
+                            const SizedBox(width: 3),
+                            Text(
+                              'Dừng',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: T3Colors.redOf(context),
                               ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 5, 8, 5),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Focus(
+                    onKeyEvent: (_, event) {
+                      if (event is! KeyDownEvent) return KeyEventResult.ignored;
+                      final isEnter =
+                          event.logicalKey == LogicalKeyboardKey.enter ||
+                              event.logicalKey ==
+                                  LogicalKeyboardKey.numpadEnter;
+                      if (!isEnter) return KeyEventResult.ignored;
+
+                      final pressed =
+                          HardwareKeyboard.instance.logicalKeysPressed;
+                      final shift =
+                          pressed.contains(LogicalKeyboardKey.shiftLeft) ||
+                              pressed.contains(LogicalKeyboardKey.shiftRight);
+                      final metaOrCtrl =
+                          pressed.contains(LogicalKeyboardKey.metaLeft) ||
+                              pressed.contains(LogicalKeyboardKey.metaRight) ||
+                              pressed.contains(
+                                  LogicalKeyboardKey.controlLeft) ||
+                              pressed.contains(
+                                  LogicalKeyboardKey.controlRight);
+
+                      if (metaOrCtrl || (widget.sendOnEnter && !shift)) {
+                        if (!_sending && !room.isRunning) {
+                          unawaited(_sendMessage(room.roomId));
+                        }
+                        return KeyEventResult.handled;
+                      }
+                      return KeyEventResult.ignored;
+                    },
+                    child: TextField(
+                      controller: _inputCtrl,
+                      focusNode: _inputFocus,
+                      minLines: 1,
+                      maxLines: 5,
+                      keyboardType: TextInputType.multiline,
+                      textInputAction: TextInputAction.newline,
+                      style: TextStyle(
+                        fontSize: 14,
+                        height: 1.45,
+                        color: T3Colors.ink(context),
+                      ),
+                      decoration: InputDecoration(
+                        isDense: true,
+                        border: InputBorder.none,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 5,
+                        ),
+                        hintText:
+                            'Giao việc cho Nhóm "${room.name}" (@all hoặc @tên_máy)…',
+                        hintStyle: TextStyle(
+                          fontSize: 13.5,
+                          color: T3Colors.inkMuted(context),
+                        ),
                       ),
                     ),
                   ),
-              ],
+                  const SizedBox(height: 3),
+                  Row(
+                    children: [
+                      InkWell(
+                        borderRadius: BorderRadius.circular(8),
+                        onTap: () => _insertMention('all'),
+                        child: Container(
+                          height: 30,
+                          padding: const EdgeInsets.symmetric(horizontal: 9),
+                          decoration: BoxDecoration(
+                            color: T3Colors.elevated(context),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          alignment: Alignment.center,
+                          child: Text(
+                            '@all',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: accent,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          '${detail.members.length} máy · ${room.dispatchModeLabel}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: T3Colors.inkSecondary(context),
+                          ),
+                        ),
+                      ),
+                      const Spacer(),
+                      if (room.isRunning)
+                        SizedBox(
+                          width: 30,
+                          height: 30,
+                          child: IconButton.filled(
+                            padding: EdgeInsets.zero,
+                            style: IconButton.styleFrom(
+                              backgroundColor: T3Colors.redOf(context),
+                              foregroundColor: Colors.white,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(9),
+                              ),
+                            ),
+                            tooltip: 'Dừng nhóm',
+                            onPressed: () =>
+                                unawaited(st.stopGroupRoom(room.roomId)),
+                            icon:
+                                const Icon(CupertinoIcons.stop_fill, size: 12.5),
+                          ),
+                        )
+                      else
+                        Material(
+                          color: accent,
+                          borderRadius: BorderRadius.circular(9),
+                          clipBehavior: Clip.antiAlias,
+                          child: InkWell(
+                            onTap: _sending
+                                ? null
+                                : () => unawaited(_sendMessage(room.roomId)),
+                            child: SizedBox(
+                              width: 30,
+                              height: 30,
+                              child: _sending
+                                  ? const Padding(
+                                      padding: EdgeInsets.all(7),
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: Colors.white,
+                                      ),
+                                    )
+                                  : Icon(
+                                      CupertinoIcons.arrow_up,
+                                      size: 15,
+                                      color: T3Colors.onAccent(context),
+                                    ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ],
         ),
@@ -1114,7 +1238,9 @@ class _GroupWorkspaceViewState extends State<GroupWorkspaceView> {
               Expanded(
                 child: Center(
                   child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 840),
+                    constraints: const BoxConstraints(
+                      maxWidth: T3Colors.chatContentMaxWidth,
+                    ),
                     child: detail == null
                         ? _buildNoGroupSelected(context, st, accent)
                         : (detail.messages.isEmpty
@@ -1122,10 +1248,10 @@ class _GroupWorkspaceViewState extends State<GroupWorkspaceView> {
                             : ListView.separated(
                                 controller: _scrollCtrl,
                                 padding:
-                                    const EdgeInsets.fromLTRB(24, 20, 24, 24),
+                                    const EdgeInsets.fromLTRB(20, 14, 20, 18),
                                 itemCount: detail.messages.length,
                                 separatorBuilder: (_, __) =>
-                                    const SizedBox(height: 16),
+                                    const SizedBox(height: 12),
                                 itemBuilder: (ctx, idx) => _GroupMessageBubble(
                                   msg: detail.messages[idx],
                                   accent: accent,
@@ -1134,60 +1260,20 @@ class _GroupWorkspaceViewState extends State<GroupWorkspaceView> {
                   ),
                 ),
               ),
-              if (detail != null && detail.room.isRunning)
-                Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 840),
-                    child: Container(
-                      margin: const EdgeInsets.fromLTRB(20, 4, 20, 4),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 8,
-                      ),
-                      decoration: BoxDecoration(
-                        color: T3Colors.surface(context),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: accent.withValues(alpha: 0.35),
-                          width: 0.85,
-                        ),
-                      ),
-                      child: Row(
-                        children: [
-                          SizedBox(
-                            width: 14,
-                            height: 14,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 1.8,
-                              color: accent,
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              'Các máy trong Nhóm AI đang phối hợp xử lý song song…',
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w500,
-                                color: T3Colors.ink(context),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
               if (_errorText != null)
                 Center(
                   child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 840),
+                    constraints: const BoxConstraints(
+                      maxWidth: T3Colors.chatContentMaxWidth,
+                    ),
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(22, 4, 22, 4),
+                      padding: const EdgeInsets.fromLTRB(20, 2, 20, 4),
                       child: Text(
                         _errorText!,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 12.5,
+                          fontSize: 12,
                           color: T3Colors.redOf(context),
                         ),
                       ),
@@ -1197,7 +1283,9 @@ class _GroupWorkspaceViewState extends State<GroupWorkspaceView> {
               if (detail != null)
                 Center(
                   child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 840),
+                    constraints: const BoxConstraints(
+                      maxWidth: T3Colors.chatContentMaxWidth,
+                    ),
                     child: _buildComposer(context, st, detail, accent),
                   ),
                 ),

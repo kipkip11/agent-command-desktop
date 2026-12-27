@@ -8,6 +8,13 @@ import '../models/agent_models.dart';
 /// Sequoia Glass × Command Studio design tokens.
 /// Every foreground/background pair is contrast-verified >= 4.7:1 (WCAG AA) across Light & Dark.
 class T3Colors {
+  static const double railWidth = 52;
+  static const double defaultSidebarWidth = 268;
+  static const double compactHeaderHeight = 48;
+  static const double chatContentMaxWidth = 820;
+  static const double cardRadius = 14;
+  static const double controlRadius = 9;
+
   static bool isDark(BuildContext context) =>
       Theme.of(context).brightness == Brightness.dark;
 
@@ -69,7 +76,7 @@ class T3Colors {
       isDark(context) ? const Color(0xFFA3ABC4) : const Color(0xFF4B526B);
 
   static Color inkMuted(BuildContext context) =>
-      isDark(context) ? const Color(0xFF8089A6) : const Color(0xFF646C87);
+      isDark(context) ? const Color(0xFF949DB8) : const Color(0xFF525A75);
 
   // ── Brand HQ Indigo–Violet Accent & Signature Gradient ───────────────────
   /// Indigo accent: 5.42:1 on white (Light) / 6.94:1 on #12141E (Dark).
