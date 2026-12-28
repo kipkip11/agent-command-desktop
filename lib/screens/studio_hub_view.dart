@@ -611,6 +611,10 @@ class _StudioHubViewState extends State<StudioHubView> {
                       decoration: _dialogInputDecoration(ctx, label: 'Chế độ điều phối'),
                       items: const [
                         DropdownMenuItem(
+                          value: 'aios_pro',
+                          child: Text('AI-OS PRO (6 vai trò · Policy động · QC Gate)'),
+                        ),
+                        DropdownMenuItem(
                           value: 'parallel_council',
                           child: Text('Hội đồng song song (Consensus Card + Lead tổng hợp)'),
                         ),
@@ -1348,6 +1352,7 @@ class _StudioHubViewState extends State<StudioHubView> {
   }
 
   String _modeLabel(String mode) => switch (mode) {
+        'aios_pro' => 'AI-OS PRO (QC Gate)',
         'parallel_council' => 'Hội đồng song song',
         'sequential_pipeline' => 'Dây chuyền tuần tự',
         'lead_dag' => 'Lead DAG',

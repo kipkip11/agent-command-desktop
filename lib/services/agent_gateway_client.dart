@@ -1921,6 +1921,198 @@ class AgentGatewayClient {
     return _getJson('/v1/hq-agent/security/audit');
   }
 
+  // --- AI-OS PRO Unified Engine & Upgradeable Policy API ---
+
+  Future<Map<String, dynamic>> fetchAiosHealth() async {
+    return _getJson('/v1/aios/health');
+  }
+
+  Future<Map<String, dynamic>> syncAiosMcpAll() async {
+    return _postJson('/v1/aios/sync-mcp', body: const {});
+  }
+
+  Future<Map<String, dynamic>> fetchAiosPolicyPresets() async {
+    return _getJson('/v1/aios/policies/presets');
+  }
+
+  Future<Map<String, dynamic>> fetchAiosEffectivePolicy({
+    String projectId = '',
+    String groupId = '',
+  }) async {
+    final qs = <String, String>{};
+    if (projectId.isNotEmpty) qs['project_id'] = projectId;
+    if (groupId.isNotEmpty) qs['group_id'] = groupId;
+    final query = Uri(queryParameters: qs).query;
+    return _getJson(
+      query.isEmpty
+          ? '/v1/aios/policies/effective'
+          : '/v1/aios/policies/effective?$query',
+    );
+  }
+
+  Future<Map<String, dynamic>> fetchAiosPolicies({
+    String scope = '',
+    String scopeId = '',
+  }) async {
+    final qs = <String, String>{};
+    if (scope.isNotEmpty) qs['scope'] = scope;
+    if (scopeId.isNotEmpty) qs['scope_id'] = scopeId;
+    final query = Uri(queryParameters: qs).query;
+    return _getJson(
+      query.isEmpty ? '/v1/aios/policies' : '/v1/aios/policies?$query',
+    );
+  }
+
+  Future<Map<String, dynamic>> saveAiosPolicyDraft(
+    Map<String, dynamic> payload,
+  ) async {
+    return _postJson('/v1/aios/policies', body: payload);
+  }
+
+  Future<Map<String, dynamic>> activateAiosPolicy(
+    String policyId, {
+    bool confirm = true,
+    String actor = 'user',
+  }) async {
+    return _postJson(
+      '/v1/aios/policies/${Uri.encodeComponent(policyId)}/activate',
+      body: {'confirm': confirm, 'actor': actor},
+    );
+  }
+
+  Future<Map<String, dynamic>> rollbackAiosPolicy({
+    String scope = 'global',
+    String scopeId = '',
+    String policyId = '',
+  }) async {
+    return _postJson(
+      '/v1/aios/policies/rollback',
+      body: {
+        'scope': scope,
+        'scope_id': scopeId,
+        if (policyId.isNotEmpty) 'policy_id': policyId,
+        'confirm': true,
+        'actor': 'user',
+      },
+    );
+  }
+
+  Future<Map<String, dynamic>> exportAiosPolicy({
+    String projectId = '',
+    String groupId = '',
+  }) async {
+    final qs = <String, String>{};
+    if (projectId.isNotEmpty) qs['project_id'] = projectId;
+    if (groupId.isNotEmpty) qs['group_id'] = groupId;
+    final query = Uri(queryParameters: qs).query;
+    return _getJson(
+      query.isEmpty
+          ? '/v1/aios/policies/export'
+          : '/v1/aios/policies/export?$query',
+    );
+  }
+
+  Future<Map<String, dynamic>> importAiosPolicy(
+    Map<String, dynamic> doc, {
+    String scope = 'global',
+    String scopeId = '',
+    String name = '',
+  }) async {
+    return _postJson(
+      '/v1/aios/policies/import',
+      body: {
+        'policy': doc,
+        'scope': scope,
+        'scope_id': scopeId,
+        if (name.isNotEmpty) 'name': name,
+        'created_by': 'user',
+      },
+    );
+  }
+
+  Future<Map<String, dynamic>> fetchAiosTasks({String projectId = ''}) async {
+    final path = projectId.isEmpty
+        ? '/v1/aios/tasks'
+        : '/v1/aios/tasks?project_id=${Uri.encodeComponent(projectId)}';
+    return _getJson(path);
+  }
+
+  Future<Map<String, dynamic>> createAiosTask(
+    Map<String, dynamic> payload,
+  ) async {
+    return _postJson('/v1/aios/tasks', body: payload);
+  }
+
+  Future<Map<String, dynamic>> fetchAiosTaskDetail(String taskId) async {
+    return _getJson('/v1/aios/tasks/${Uri.encodeComponent(taskId)}');
+  }
+
+  Future<Map<String, dynamic>> transitionAiosTask(
+    String taskId, {
+    required String toState,
+    String actor = 'user',
+    String reason = '',
+  }) async {
+    return _postJson(
+      '/v1/aios/tasks/${Uri.encodeComponent(taskId)}/transition',
+      body: {'to_state': toState, 'actor': actor, 'reason': reason},
+    );
+  }
+
+  Future<Map<String, dynamic>> recoverAiosTasks() async {
+    return _postJson('/v1/aios/tasks/recover', body: const {});
+  }
+
+  Future<Map<String, dynamic>> evaluateAiosQc(
+    String taskId, {
+    bool checkScope = true,
+  }) async {
+    return _postJson(
+      '/v1/aios/tasks/${Uri.encodeComponent(taskId)}/qc',
+      body: {'check_scope': checkScope},
+    );
+  }
+
+  Future<Map<String, dynamic>> fetchAiosUsage({
+    String projectId = '',
+    int days = 7,
+    String format = 'json',
+  }) async {
+    final qs = <String, String>{'days': '$days', 'format': format};
+    if (projectId.isNotEmpty) qs['project_id'] = projectId;
+    return _getJson('/v1/aios/usage?${Uri(queryParameters: qs).query}');
+  }
+
+  Future<Map<String, dynamic>> fetchAiosErrors() async {
+    return _getJson('/v1/aios/errors');
+  }
+
+  Future<Map<String, dynamic>> fetchAiosDlq() async {
+    return _getJson('/v1/aios/dlq');
+  }
+
+  Future<Map<String, dynamic>> fetchAiosProposals() async {
+    return _getJson('/v1/aios/proposals');
+  }
+
+  Future<Map<String, dynamic>> testAiosProposal(String proposalId) async {
+    return _postJson(
+      '/v1/aios/proposals/${Uri.encodeComponent(proposalId)}/test',
+      body: const {},
+    );
+  }
+
+  Future<Map<String, dynamic>> approveAiosProposal(String proposalId) async {
+    return _postJson(
+      '/v1/aios/proposals/${Uri.encodeComponent(proposalId)}/approve',
+      body: const {'confirm': true, 'approved_by': 'user'},
+    );
+  }
+
+  Future<Map<String, dynamic>> createAiosBackup() async {
+    return _postJson('/v1/aios/backups', body: const {});
+  }
+
   void dispose() {
     _http.close();
   }

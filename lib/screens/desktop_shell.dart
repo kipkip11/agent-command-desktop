@@ -26,6 +26,7 @@ import '../widgets/t3_theme.dart';
 import '../widgets/voice_conversation_sheet.dart';
 import 'group_workspace_view.dart';
 import 'hosts_settings_view.dart';
+import 'studio_aios_view.dart';
 import 'studio_flow_view.dart';
 import 'studio_hub_view.dart';
 import 'thread_screen.dart';
@@ -36,6 +37,7 @@ enum _DesktopNavSection {
   groups,
   studio,
   flow,
+  aios,
   links,
   schedules,
   settings,
@@ -587,6 +589,7 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                     final isStudioFullSection =
                         _section == _DesktopNavSection.studio ||
                             _section == _DesktopNavSection.flow ||
+                            _section == _DesktopNavSection.aios ||
                             _section == _DesktopNavSection.agents ||
                             _section == _DesktopNavSection.links ||
                             _section == _DesktopNavSection.schedules;
@@ -679,6 +682,10 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                             // 2. Main Content Canvas
                             Expanded(
                               child: switch (_section) {
+                                _DesktopNavSection.aios => StudioAiosView(
+                                    key: const ValueKey('studio_aios'),
+                                    state: st,
+                                  ),
                                 _DesktopNavSection.studio => StudioHubView(
                                     key: const ValueKey('studio_vault'),
                                     state: st,
@@ -769,6 +776,10 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                                                       setState(() => _section =
                                                           _DesktopNavSection
                                                               .studio);
+                                                    case 'aios':
+                                                      setState(() => _section =
+                                                          _DesktopNavSection
+                                                              .aios);
                                                     case 'links':
                                                       setState(() => _section =
                                                           _DesktopNavSection
@@ -2080,6 +2091,15 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                   selected: isAutomationActive,
                   onTap: () =>
                       setState(() => _section = _DesktopNavSection.flow),
+                ),
+                _SidebarNavRow(
+                  icon: _section == _DesktopNavSection.aios
+                      ? CupertinoIcons.shield_lefthalf_fill
+                      : CupertinoIcons.shield,
+                  label: 'AI-OS PRO',
+                  selected: _section == _DesktopNavSection.aios,
+                  onTap: () =>
+                      setState(() => _section = _DesktopNavSection.aios),
                 ),
                 Row(
                   children: [
