@@ -1312,6 +1312,14 @@ class AgentGatewayClient {
           cleanMsg = parsed['detail'].toString();
         }
       } catch (_) {}
+      final relayId = relayMachineIdFromUrl(_baseUrl);
+      if (resp.statusCode == 503 && relayId != null && relayId.isNotEmpty) {
+        throw AgentGatewayException(
+          'Máy từ xa "$relayId" đang offline hoặc mất kết nối Relay. '
+          'Hãy kiểm tra lại Connector trên máy đó hoặc chuyển về Hub.',
+          statusCode: 503,
+        );
+      }
       throw AgentGatewayException(
         'Lỗi Gateway (${resp.statusCode}): $cleanMsg',
         statusCode: resp.statusCode,

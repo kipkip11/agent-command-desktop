@@ -2644,6 +2644,16 @@ class AgentState extends ChangeNotifier {
         _stopRunPolling();
       }
       if (!_disposed) notifyListeners();
+    } on AgentGatewayException catch (e) {
+      if (e.statusCode == 503 &&
+          AgentGatewayClient.relayMachineIdFromUrl(_baseUrl) != null) {
+        _stopRunPolling();
+        _liveStatusMessage = e.message;
+        _lastConnectionError = e.message;
+        _isConnected = false;
+        _scheduleOfflineRetry();
+        if (!_disposed) notifyListeners();
+      }
     } catch (_) {}
   }
 
@@ -3535,9 +3545,23 @@ class AgentState extends ChangeNotifier {
   }
 
   Future<void> removeEnrolledDevice(String machineId) async {
-    final remaining = await _client.deleteRelayMachine(machineId);
+    final cleaned = machineId.trim();
+    final remaining = await _client.deleteRelayMachine(cleaned);
     _applyRelayMachines(remaining);
-    final targetId = 'relay_${machineId.trim()}';
+    final targetId = 'relay_$cleaned';
+    final isViewingDeleted = _activeHostId == targetId ||
+        AgentGatewayClient.relayMachineIdFromUrl(_baseUrl) == cleaned;
+    if (isViewingDeleted) {
+      final fallback = _hosts.firstWhere(
+        (h) =>
+            h.id != targetId &&
+            AgentGatewayClient.relayMachineIdFromUrl(h.url) != cleaned,
+        orElse: () => _hosts.first,
+      );
+      if (fallback.id != _activeHostId) {
+        await switchHost(fallback.id);
+      }
+    }
     if (_hosts.any((h) => h.id == targetId) && _hosts.length > 1) {
       await deleteHost(targetId);
     }

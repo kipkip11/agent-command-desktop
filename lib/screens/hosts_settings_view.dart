@@ -750,6 +750,44 @@ class _HostsSettingsViewState extends State<HostsSettingsView> {
                                           ),
                                         ),
                                       ),
+                                      IconButton(
+                                        tooltip: 'Xóa máy khỏi danh sách',
+                                        icon: Icon(
+                                          CupertinoIcons.trash,
+                                          size: 16,
+                                          color: T3Colors.redOf(context),
+                                        ),
+                                        onPressed: () async {
+                                          final ok = await showDialog<bool>(
+                                            context: context,
+                                            builder: (dlgCtx) => AlertDialog(
+                                              title: const Text('Xóa máy kết nối?'),
+                                              content: Text(
+                                                'Xóa "$label" (${m.machineId}) khỏi danh sách máy Relay? Máy sẽ bị ngắt kết nối và cần gắn lại nếu muốn dùng tiếp.',
+                                              ),
+                                              actions: [
+                                                TextButton(
+                                                  onPressed: () =>
+                                                      Navigator.of(dlgCtx).pop(false),
+                                                  child: const Text('Hủy'),
+                                                ),
+                                                FilledButton(
+                                                  style: FilledButton.styleFrom(
+                                                    backgroundColor:
+                                                        T3Colors.redOf(dlgCtx),
+                                                  ),
+                                                  onPressed: () =>
+                                                      Navigator.of(dlgCtx).pop(true),
+                                                  child: const Text('Xóa máy'),
+                                                ),
+                                              ],
+                                            ),
+                                          );
+                                          if (ok == true) {
+                                            await st.removeEnrolledDevice(m.machineId);
+                                          }
+                                        },
+                                      ),
                                       FilledButton.tonal(
                                         onPressed: isCurrent
                                             ? null

@@ -381,6 +381,48 @@ Future<void> showMachinePickerSheet(
                                                 );
                                               },
                                             ),
+                                            IconButton(
+                                              tooltip: 'Xóa $displayName',
+                                              constraints: const BoxConstraints(
+                                                minWidth: 44,
+                                                minHeight: 44,
+                                              ),
+                                              icon: Icon(
+                                                CupertinoIcons.trash,
+                                                size: 16,
+                                                color: T3Colors.redOf(rowCtx),
+                                              ),
+                                              onPressed: () async {
+                                                final ok = await showDialog<bool>(
+                                                  context: context,
+                                                  builder: (dlgCtx) => AlertDialog(
+                                                    title: const Text('Xóa máy kết nối?'),
+                                                    content: Text(
+                                                      'Xóa "$displayName" (${m.machineId}) khỏi tài khoản và ngắt kết nối Relay?',
+                                                    ),
+                                                    actions: [
+                                                      TextButton(
+                                                        onPressed: () =>
+                                                            Navigator.of(dlgCtx).pop(false),
+                                                        child: const Text('Hủy'),
+                                                      ),
+                                                      FilledButton(
+                                                        style: FilledButton.styleFrom(
+                                                          backgroundColor:
+                                                              T3Colors.redOf(dlgCtx),
+                                                        ),
+                                                        onPressed: () =>
+                                                            Navigator.of(dlgCtx).pop(true),
+                                                        child: const Text('Xóa máy'),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                );
+                                                if (ok == true) {
+                                                  await state.removeEnrolledDevice(m.machineId);
+                                                }
+                                              },
+                                            ),
                                             FilledButton.tonal(
                                               onPressed: () async {
                                                 Navigator.of(sheetCtx).pop();
