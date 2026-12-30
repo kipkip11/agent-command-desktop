@@ -206,6 +206,8 @@ class AgentState extends ChangeNotifier {
   Timer? _pollTimer;
   int _wsReconnectAttempt = 0;
   DateTime? _wsLastInboundAt;
+  DateTime? _lastRunEventAt;
+  bool _reconcilingRun = false;
 
   WebSocket? _globalWs;
   StreamSubscription<dynamic>? _globalWsSub;
@@ -2501,6 +2503,7 @@ class AgentState extends ChangeNotifier {
       _ws = ws;
       _wsReconnectAttempt = 0;
       _wsLastInboundAt = DateTime.now();
+      _lastRunEventAt = DateTime.now();
       // Stop HTTP fallback polling once live WebSocket stream is active (eliminates after_seq=0 spam).
       _stopRunPolling();
       if (isReconnect) {
@@ -2517,6 +2520,7 @@ class AgentState extends ChangeNotifier {
           try {
             final decoded = jsonDecode(raw);
             if (decoded is Map<String, dynamic> && decoded.containsKey('seq')) {
+              _lastRunEventAt = DateTime.now();
               final ev = AgentStreamEvent.fromJson(decoded);
               final isDeltaOnly = ev.type == 'message.delta' || ev.type == 'thought.delta';
               final isMetricsDelta = ev.type == 'metrics.delta';
@@ -2546,10 +2550,11 @@ class AgentState extends ChangeNotifier {
         onError: (_) => _scheduleReconnect(sessionId),
         onDone: () => _scheduleReconnect(sessionId),
       );
-      _pingTimer = Timer.periodic(const Duration(seconds: 20), (_) {
+      _pingTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+        final now = DateTime.now();
         final last = _wsLastInboundAt;
         if (last != null &&
-            DateTime.now().difference(last) > const Duration(seconds: 65)) {
+            now.difference(last) > const Duration(seconds: 45)) {
           unawaited(_ws?.close());
           _scheduleReconnect(sessionId);
           return;
@@ -2558,6 +2563,14 @@ class AgentState extends ChangeNotifier {
           _ws?.add(jsonEncode({'type': 'ping'}));
         } catch (_) {
           _scheduleReconnect(sessionId);
+          return;
+        }
+        if (_isRunning) {
+          final lastEv = _lastRunEventAt ?? _wsLastInboundAt;
+          if (lastEv != null &&
+              now.difference(lastEv) >= const Duration(seconds: 20)) {
+            unawaited(_reconcileRunningSession(sessionId));
+          }
         }
       });
     } catch (_) {
@@ -3777,6 +3790,47 @@ class AgentState extends ChangeNotifier {
         await openSession(session);
       }
     } catch (_) {}
+  }
+
+  /// Self-healing check while `_isRunning` has been silent for >=20s: pulls any missed
+  /// events and reconciles against authoritative server session status so the UI never
+  /// stays stuck spinning after the agent already finished.
+  Future<void> _reconcileRunningSession(String sessionId) async {
+    if (_disposed || _reconcilingRun || !_isRunning) return;
+    final session = _activeSession;
+    if (session == null || session.sessionId != sessionId) return;
+    _reconcilingRun = true;
+    try {
+      await _refreshActiveSessionDelta();
+      if (_disposed || !_isRunning || _activeSession?.sessionId != sessionId) {
+        return;
+      }
+      final remoteList = await _client.fetchSessions(
+        engine: session.engine,
+        profile: session.profile,
+      );
+      if (_disposed || !_isRunning || _activeSession?.sessionId != sessionId) {
+        return;
+      }
+      final match = remoteList.where((s) => s.sessionId == sessionId).firstOrNull;
+      if (match != null && match.status != 'running') {
+        await _refreshActiveSessionDelta();
+        if (_disposed || _activeSession?.sessionId != sessionId) return;
+        _isRunning = false;
+        _liveStatusMessage = null;
+        _stopRunPolling();
+        if (_timeline.isNotEmpty &&
+            _timeline.last.role == AgentTimelineRole.assistant) {
+          _timeline.last.isStreaming = false;
+        }
+        _updateSessionMeta(sessionId, status: 'idle');
+        await _saveCurrentTimelineToDisk();
+        notifyListeners();
+      }
+    } catch (_) {
+    } finally {
+      _reconcilingRun = false;
+    }
   }
 
   // --- Fleet Collaboration Policies & Clusters ---
