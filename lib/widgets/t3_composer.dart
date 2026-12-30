@@ -1279,6 +1279,8 @@ class _T3ComposerState extends State<T3Composer> {
                 if (activeEngine == AgentEngineId.hermes)
                   PopupMenuButton<String>(
                     tooltip: 'Chọn Hermes Profile',
+                    position: PopupMenuPosition.under,
+                    offset: const Offset(0, 6),
                     onSelected: state.selectHermesProfile,
                     itemBuilder: (_) => (profiles.isEmpty
                             ? [const AgentProfileOption(id: 'default', name: 'Default')]

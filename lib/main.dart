@@ -56,13 +56,13 @@ class _AgentCommandDesktopAppState extends State<AgentCommandDesktopApp> {
 
   ThemeData _buildTheme(Brightness brightness) {
     final isDark = brightness == Brightness.dark;
-    final canvas = isDark ? const Color(0xFF12141E) : const Color(0xFFFAFAFD);
-    final surface = isDark ? const Color(0xFF181B28) : const Color(0xFFFFFFFF);
-    final primary = isDark ? const Color(0xFF818CF8) : const Color(0xFF5B5CE6);
-    final onPrimary = isDark ? const Color(0xFF0B0D16) : const Color(0xFFFFFFFF);
+    final canvas = isDark ? const Color(0xFF131622) : const Color(0xFFF4F6FB);
+    final surface = isDark ? const Color(0xFF191D2D) : const Color(0xFFFFFFFF);
+    final primary = isDark ? const Color(0xFF818CF8) : const Color(0xFF4F46E5);
+    final onPrimary = isDark ? const Color(0xFF0B0D14) : const Color(0xFFFFFFFF);
     final ink = isDark ? const Color(0xFFF3F5FC) : const Color(0xFF111322);
     final dividerColor =
-        isDark ? const Color(0x1AE5E9FA) : const Color(0x16111322);
+        isDark ? const Color(0x1DE5E9FA) : const Color(0x17111322);
 
     return ThemeData(
       useMaterial3: true,
@@ -82,6 +82,22 @@ class _AgentCommandDesktopAppState extends State<AgentCommandDesktopApp> {
         elevation: 0,
         scrolledUnderElevation: 0,
         surfaceTintColor: Colors.transparent,
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: surface,
+        surfaceTintColor: Colors.transparent,
+        elevation: isDark ? 12 : 8,
+        shadowColor: Colors.black.withValues(alpha: isDark ? 0.45 : 0.12),
+        menuPadding: const EdgeInsets.all(6),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: dividerColor, width: 0.9),
+        ),
+        textStyle: TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w500,
+          color: ink,
+        ),
       ),
       dividerTheme: DividerThemeData(
         color: dividerColor,

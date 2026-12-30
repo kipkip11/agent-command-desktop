@@ -112,6 +112,19 @@ HOST_DISPLAY_NAME="Mac mini Pro"
         expect(find.text('Ngữ cảnh'), findsNothing);
         expect(tester.takeException(), isNull);
 
+        // Open "+ Mới" Studio popover menu and verify crisp structured tiles
+        await tester.tap(find.byIcon(CupertinoIcons.plus).first);
+        await tester.pumpAndSettle();
+        expect(find.text('TẠO MỚI'), findsOneWidget);
+        expect(find.text('Phiên 1-1 mới'), findsOneWidget);
+        expect(find.text('Chat trực tiếp với 1 AI Agent'), findsOneWidget);
+        expect(find.text('Nhóm AI đa máy'), findsWidgets);
+        expect(find.text('Phối hợp nhiều Agent & AI-OS PRO'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        // Dismiss popover before continuing
+        await tester.tapAt(const Offset(10, 10));
+        await tester.pumpAndSettle();
+
         // Cycle Smart Intent Gate pill in Composer (Auto -> Fast -> AI-OS PRO -> Auto)
         await tester.tap(find.text('AI-OS Tự động'));
         await tester.pump();

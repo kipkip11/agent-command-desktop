@@ -1599,6 +1599,12 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                 const SizedBox(width: 6),
                 PopupMenuButton<String>(
                   tooltip: 'Tạo cuộc trò chuyện mới (${mod}N)',
+                  position: PopupMenuPosition.under,
+                  offset: const Offset(0, 8),
+                  constraints: const BoxConstraints(
+                    minWidth: 276,
+                    maxWidth: 304,
+                  ),
                   onSelected: (value) {
                     if (value == 'thread') {
                       unawaited(_openNewThread());
@@ -1606,25 +1612,50 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                       unawaited(_openCreateGroup());
                     }
                   },
-                  itemBuilder: (_) => [
-                    PopupMenuItem(
-                      value: 'thread',
-                      child: Row(
-                        children: [
-                          const Icon(CupertinoIcons.chat_bubble_2, size: 15),
-                          const SizedBox(width: 8),
-                          Text('Phiên 1-1 mới (${mod}N)'),
-                        ],
+                  itemBuilder: (ctx) => [
+                    PopupMenuItem<String>(
+                      enabled: false,
+                      height: 24,
+                      padding: const EdgeInsets.fromLTRB(10, 2, 10, 4),
+                      child: Text(
+                        'TẠO MỚI',
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.7,
+                          color: T3Colors.inkMuted(ctx),
+                        ),
                       ),
                     ),
-                    const PopupMenuItem(
+                    PopupMenuItem<String>(
+                      value: 'thread',
+                      height: 54,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      child: _StudioCreateMenuTile(
+                        icon: CupertinoIcons.chat_bubble_2_fill,
+                        iconBg: T3Colors.activePillBg(ctx),
+                        iconFg: T3Colors.activePillFg(ctx),
+                        title: 'Phiên 1-1 mới',
+                        subtitle: 'Chat trực tiếp với 1 AI Agent',
+                        shortcut: '${mod}N',
+                      ),
+                    ),
+                    PopupMenuItem<String>(
                       value: 'group',
-                      child: Row(
-                        children: [
-                          Icon(CupertinoIcons.person_3, size: 15),
-                          SizedBox(width: 8),
-                          Text('Nhóm AI đa máy mới'),
-                        ],
+                      height: 54,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      child: _StudioCreateMenuTile(
+                        icon: CupertinoIcons.person_3_fill,
+                        iconBg: T3Colors.greenOf(ctx).withValues(alpha: 0.13),
+                        iconFg: T3Colors.greenOf(ctx),
+                        title: 'Nhóm AI đa máy',
+                        subtitle: 'Phối hợp nhiều Agent & AI-OS PRO',
                       ),
                     ),
                   ],
@@ -1634,6 +1665,13 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                     decoration: BoxDecoration(
                       gradient: T3Colors.brandGradient(context),
                       borderRadius: BorderRadius.circular(10),
+                      boxShadow: [
+                        BoxShadow(
+                          color: accent.withValues(alpha: 0.24),
+                          blurRadius: 8,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
                     ),
                     child: const Icon(
                       CupertinoIcons.plus,
@@ -1711,16 +1749,9 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                 const SizedBox(width: 2),
                 PopupMenuButton<String>(
                   tooltip: 'Tùy chọn hiển thị & Lọc nâng cao',
+                  position: PopupMenuPosition.under,
+                  offset: const Offset(0, 6),
                   padding: EdgeInsets.zero,
-                  color: T3Colors.surface(context),
-                  elevation: 6,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    side: BorderSide(
-                      color: T3Colors.border(context),
-                      width: 0.75,
-                    ),
-                  ),
                   onSelected: (val) {
                     if (val == 'filter_all') {
                       setState(() => _convFilter = _ConversationFilter.all);
@@ -2715,6 +2746,95 @@ class _StudioRailItemState extends State<_StudioRailItem> {
     );
 
     return widget.expanded ? tile : Tooltip(message: widget.label, child: tile);
+  }
+}
+
+class _StudioCreateMenuTile extends StatelessWidget {
+  const _StudioCreateMenuTile({
+    required this.icon,
+    required this.iconBg,
+    required this.iconFg,
+    required this.title,
+    required this.subtitle,
+    this.shortcut,
+  });
+
+  final IconData icon;
+  final Color iconBg;
+  final Color iconFg;
+  final String title;
+  final String subtitle;
+  final String? shortcut;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Container(
+          width: 34,
+          height: 34,
+          decoration: BoxDecoration(
+            color: iconBg,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          alignment: Alignment.center,
+          child: Icon(icon, size: 16, color: iconFg),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: T3Colors.ink(context),
+                ),
+              ),
+              const SizedBox(height: 1.5),
+              Text(
+                subtitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w400,
+                  color: T3Colors.inkSecondary(context),
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (shortcut != null && shortcut!.isNotEmpty) ...[
+          const SizedBox(width: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
+            decoration: BoxDecoration(
+              color: T3Colors.elevated(context),
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(
+                color: T3Colors.border(context),
+                width: 0.75,
+              ),
+            ),
+            child: Text(
+              shortcut!,
+              style: TextStyle(
+                fontSize: 10.5,
+                fontWeight: FontWeight.w600,
+                fontFeatures: T3Colors.tabularDigits,
+                color: T3Colors.inkSecondary(context),
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
   }
 }
 
