@@ -4088,6 +4088,30 @@ class AgentState extends ChangeNotifier {
   Future<Map<String, dynamic>> runFreefallDoctor() =>
       _client.runFreefallDoctor();
 
+  Future<Map<String, dynamic>> fetchFreefallConfig() =>
+      _client.fetchFreefallConfig();
+
+  Future<Map<String, dynamic>> saveFreefallConfig(
+    Map<String, dynamic> payload,
+  ) =>
+      _client.saveFreefallConfig(payload);
+
+  Future<Map<String, dynamic>> fetchFreefallModels({
+    String baseUrl = '',
+    String hqProviderId = '',
+    String apiKey = '',
+  }) =>
+      _client.fetchFreefallModels(
+        baseUrl: baseUrl,
+        hqProviderId: hqProviderId,
+        apiKey: apiKey,
+      );
+
+  Future<Map<String, dynamic>> testFreefallProvider(
+    Map<String, dynamic> payload,
+  ) =>
+      _client.testFreefallProvider(payload);
+
   Future<void> syncOnResume() async {
     if (_disposed || !_isConnected || _token.isEmpty) return;
     final now = DateTime.now();

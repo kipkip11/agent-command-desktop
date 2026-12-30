@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 
 import '../models/agent_models.dart';
 import '../services/agent_state.dart';
+import '../services/freefall_controller.dart';
 import '../widgets/agent_switcher_popover.dart';
 import '../widgets/chat_timeline.dart';
 import '../widgets/freefall_control_sheet.dart';
@@ -21,6 +22,7 @@ class ThreadScreen extends StatefulWidget {
   const ThreadScreen({
     super.key,
     required this.state,
+    this.freefallController,
     this.embeddedInTab = false,
     this.sendOnEnter = true,
     this.leadingWidget,
@@ -34,6 +36,7 @@ class ThreadScreen extends StatefulWidget {
   });
 
   final AgentState state;
+  final FreefallController? freefallController;
   final bool embeddedInTab;
   final bool sendOnEnter;
   final Widget? leadingWidget;
@@ -518,7 +521,11 @@ class _ThreadScreenState extends State<ThreadScreen> {
             child: InkWell(
               key: const ValueKey('freefall_header_button'),
               borderRadius: BorderRadius.circular(9),
-              onTap: () => showFreefallControlSheet(context, state: st),
+              onTap: () => showFreefallControlSheet(
+                context,
+                state: st,
+                controller: widget.freefallController,
+              ),
               child: Container(
                 height: 32,
                 padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -698,8 +705,12 @@ class _ThreadScreenState extends State<ThreadScreen> {
         icon: CupertinoIcons.viewfinder,
         color: T3Colors.accentSecondary(context),
         title: 'Freefall · Điều khiển màn hình',
-        desc: 'Chụp màn hình live, chỉ dẫn trực quan hoặc ra lệnh bằng giọng nói',
-        onTap: () => showFreefallControlSheet(context, state: st),
+        desc: 'Chụp màn hình live, cấu hình Vision LLM & chạy nền ra lệnh bằng giọng nói',
+        onTap: () => showFreefallControlSheet(
+          context,
+          state: st,
+          controller: widget.freefallController,
+        ),
       ),
       (
         icon: CupertinoIcons.waveform_circle_fill,

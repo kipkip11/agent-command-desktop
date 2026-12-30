@@ -1,20 +1,23 @@
 import 'dart:async';
-import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../models/agent_models.dart';
 import '../services/agent_state.dart';
 import '../services/agent_voice_service.dart';
+import '../services/freefall_controller.dart';
 import 't3_theme.dart';
 
 /// Opens the HQ AI Studio Freefall Voice & Screen Controller dialog.
+///
+/// When [controller] is provided (from [AgentDesktopShell]), state, running
+/// tasks, and Background Hands-Free Voice Mode stay alive after closing.
 Future<void> showFreefallControlSheet(
   BuildContext context, {
   required AgentState state,
+  FreefallController? controller,
+  int initialTab = 0,
   VoidCallback? onAttachedScreenshotToChat,
 }) {
   return showDialog<void>(
@@ -22,9 +25,211 @@ Future<void> showFreefallControlSheet(
     barrierDismissible: true,
     builder: (ctx) => _FreefallControlDialog(
       state: state,
+      externalController: controller,
+      initialTab: initialTab,
       onAttachedScreenshotToChat: onAttachedScreenshotToChat,
     ),
   );
+}
+
+/// Compact floating HUD docked inside [AgentDesktopShell] when Freefall is
+/// running in Background Voice Mode or actively executing a screen task.
+class FreefallFloatingHud extends StatelessWidget {
+  const FreefallFloatingHud({
+    super.key,
+    required this.controller,
+    required this.onOpenSheet,
+  });
+
+  final FreefallController controller;
+  final VoidCallback onOpenSheet;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (ctx, _) {
+        if (!controller.showFloatingHud) return const SizedBox.shrink();
+        final accent = T3Colors.accent(ctx);
+        final red = T3Colors.redOf(ctx);
+        final green = T3Colors.greenOf(ctx);
+        final amber = T3Colors.amberOf(ctx);
+        final listening = controller.isListening;
+        final running = controller.hasRunningTasks;
+        final transcript = controller.liveTranscript;
+        final latest = controller.latestTask;
+
+        final Color dotColor = listening
+            ? red
+            : running
+                ? green
+                : (controller.mode == 'drive' ? amber : accent);
+
+        final String headline = listening
+            ? (transcript.isNotEmpty ? transcript : 'Đang nghe lệnh giọng nói…')
+            : running
+                ? 'Đang chạy: ${(latest?['title'] ?? 'Freefall…')}'
+                : (controller.backgroundMode
+                    ? 'Freefall chạy nền · Sẵn sàng nghe lệnh'
+                    : 'Freefall đang hoạt động');
+
+        final String subtitle = controller.providerSpec.isNotEmpty
+            ? '${controller.mode == 'drive' ? 'Live Drive' : 'Dry-run'} · ${controller.providerSpec}'
+            : (controller.mode == 'drive' ? 'Live Drive' : 'Dry-run');
+
+        return Material(
+          color: Colors.transparent,
+          child: Container(
+            key: const ValueKey('freefall_floating_hud'),
+            constraints: const BoxConstraints(maxWidth: 420),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+            decoration: BoxDecoration(
+              color: T3Colors.surface(ctx),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: dotColor.withValues(alpha: 0.45),
+                width: 1.1,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(
+                    alpha: T3Colors.isDark(ctx) ? 0.45 : 0.14,
+                  ),
+                  blurRadius: 20,
+                  offset: const Offset(0, 6),
+                ),
+              ],
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 30,
+                  height: 30,
+                  decoration: BoxDecoration(
+                    color: dotColor.withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(9),
+                  ),
+                  child: Icon(
+                    listening
+                        ? CupertinoIcons.mic_fill
+                        : CupertinoIcons.viewfinder,
+                    size: 16,
+                    color: dotColor,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Flexible(
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(6),
+                    onTap: onOpenSheet,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          headline,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: T3Colors.ink(ctx),
+                          ),
+                        ),
+                        const SizedBox(height: 1),
+                        Text(
+                          subtitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: T3Colors.inkMuted(ctx),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Tooltip(
+                  message: listening ? 'Gửi lệnh vừa nói / Dừng nghe' : 'Bật micro ra lệnh',
+                  child: IconButton(
+                    constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+                    padding: EdgeInsets.zero,
+                    style: IconButton.styleFrom(
+                      backgroundColor: listening
+                          ? red.withValues(alpha: 0.18)
+                          : T3Colors.elevated(ctx),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    ),
+                    onPressed: () => unawaited(controller.toggleVoiceListening()),
+                    icon: Icon(
+                      listening ? CupertinoIcons.mic_fill : CupertinoIcons.mic,
+                      size: 14,
+                      color: listening ? red : T3Colors.ink(ctx),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                Tooltip(
+                  message: 'Dừng khẩn cấp Freefall',
+                  child: IconButton(
+                    constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+                    padding: EdgeInsets.zero,
+                    style: IconButton.styleFrom(
+                      backgroundColor: red.withValues(alpha: 0.12),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    ),
+                    onPressed: () =>
+                        unawaited(controller.emergencyStop(force: false)),
+                    icon: Icon(
+                      CupertinoIcons.stop_fill,
+                      size: 13,
+                      color: red,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                Tooltip(
+                  message: 'Mở bảng điều khiển Freefall',
+                  child: IconButton(
+                    constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+                    padding: EdgeInsets.zero,
+                    onPressed: onOpenSheet,
+                    icon: Icon(
+                      CupertinoIcons.arrow_up_left_arrow_down_right,
+                      size: 13,
+                      color: T3Colors.inkSecondary(ctx),
+                    ),
+                  ),
+                ),
+                if (controller.backgroundMode)
+                  Tooltip(
+                    message: 'Tắt chế độ chạy nền',
+                    child: IconButton(
+                      constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                      padding: EdgeInsets.zero,
+                      onPressed: () =>
+                          unawaited(controller.setBackgroundMode(false)),
+                      icon: Icon(
+                        CupertinoIcons.xmark,
+                        size: 13,
+                        color: T3Colors.inkMuted(ctx),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
 }
 
 class _FreefallModeSpec {
@@ -53,7 +258,7 @@ const List<_FreefallModeSpec> _kFreefallModes = [
   _FreefallModeSpec(
     id: 'drive',
     label: 'Điều khiển thật (Live)',
-    shortDesc: 'Click chuột, gõ phím & mở ứng dụng thật (nhấn Esc ×2 hoặc nút Đỏ để dừng)',
+    shortDesc: 'Click chuột, gõ phím & mở ứng dụng thật (bấm nút Đỏ để dừng ngay)',
     icon: CupertinoIcons.hand_draw,
     isLiveControl: true,
   ),
@@ -62,10 +267,14 @@ const List<_FreefallModeSpec> _kFreefallModes = [
 class _FreefallControlDialog extends StatefulWidget {
   const _FreefallControlDialog({
     required this.state,
+    this.externalController,
+    this.initialTab = 0,
     this.onAttachedScreenshotToChat,
   });
 
   final AgentState state;
+  final FreefallController? externalController;
+  final int initialTab;
   final VoidCallback? onAttachedScreenshotToChat;
 
   @override
@@ -75,212 +284,122 @@ class _FreefallControlDialog extends StatefulWidget {
 class _FreefallControlDialogState extends State<_FreefallControlDialog> {
   final TextEditingController _promptCtrl = TextEditingController();
   final FocusNode _promptFocus = FocusNode();
-  late final AgentVoiceService _voice;
 
-  bool _loadingStatus = true;
-  bool _observing = false;
-  bool _running = false;
-  bool _stopping = false;
-  bool _runningDoctor = false;
-  bool _switchingMode = false;
+  // Config form controllers
+  final TextEditingController _baseUrlCtrl = TextEditingController();
+  final TextEditingController _modelCtrl = TextEditingController();
+  final TextEditingController _apiKeyCtrl = TextEditingController();
 
-  bool _installed = true;
-  bool _active = false;
-  String _mode = 'dry-run';
-  String _appLabel = '';
-  String _errorMessage = '';
-  String _statusMessage = '';
-  String _doctorOutput = '';
-  Uint8List? _screenshotBytes;
-  DateTime? _capturedAt;
-  List<Map<String, dynamic>> _tasks = const [];
+  FreefallController? _ownedController;
+  FreefallController get _ctrl =>
+      widget.externalController ?? _ownedController!;
 
-  String _voiceBaseText = '';
-  String _lastTranscript = '';
-  bool _voiceBound = false;
-  Timer? _pollTimer;
+  int _activeTab = 0; // 0 = Điều khiển, 1 = Cấu hình
+  bool _configHydrated = false;
+  String _selectedProviderKey = 'custom';
+  String _vendor = 'openai-compatible';
+  String _gateProfile = 'floor';
+  String _captureBackend = 'mss';
+  String _voiceLocale = AgentVoiceService.localeVi;
+  int _maxTurns = 10;
+  bool _disableTapOnMacos = true;
+  bool _voiceAutoRun = true;
+  bool _voiceSpeakReplies = true;
 
   @override
   void initState() {
     super.initState();
-    _voice = AgentVoiceService();
-    _voice.addListener(_onVoiceChanged);
-    unawaited(_loadStatus());
+    _activeTab = widget.initialTab.clamp(0, 1);
+    if (widget.externalController == null) {
+      _ownedController = FreefallController(state: widget.state);
+    }
+    _ctrl.addListener(_onControllerUpdated);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(_ctrl.initialize().then((_) {
+        if (mounted) _hydrateConfigForm();
+      }));
+    });
   }
 
   @override
   void dispose() {
-    _pollTimer?.cancel();
-    _voice.removeListener(_onVoiceChanged);
-    _voice.dispose();
+    _ctrl.removeListener(_onControllerUpdated);
+    _ownedController?.dispose();
     _promptCtrl.dispose();
     _promptFocus.dispose();
+    _baseUrlCtrl.dispose();
+    _modelCtrl.dispose();
+    _apiKeyCtrl.dispose();
     super.dispose();
   }
 
-  bool get _hasRunningTasks => _tasks.any((t) {
-        final st = (t['state'] ?? '').toString().toLowerCase();
-        return st == 'running' || st == 'active' || st == 'queued';
-      });
-
-  void _syncPolling() {
-    if (_hasRunningTasks) {
-      _pollTimer ??= Timer.periodic(
-        const Duration(milliseconds: 1500),
-        (_) => unawaited(_loadStatus(silent: true)),
+  void _onControllerUpdated() {
+    if (!mounted) return;
+    if (!_configHydrated && _ctrl.config.isNotEmpty) {
+      _hydrateConfigForm();
+    }
+    if (_ctrl.liveTranscript.isNotEmpty &&
+        !_ctrl.voiceAutoRun &&
+        !_ctrl.backgroundMode) {
+      _promptCtrl.value = TextEditingValue(
+        text: _ctrl.liveTranscript,
+        selection: TextSelection.collapsed(offset: _ctrl.liveTranscript.length),
       );
-    } else {
-      _pollTimer?.cancel();
-      _pollTimer = null;
     }
+    setState(() {});
   }
 
-  void _onVoiceChanged() {
-    if (_voiceBound && _voice.transcript != _lastTranscript) {
-      _lastTranscript = _voice.transcript;
-      if (_lastTranscript.isNotEmpty) {
-        final merged = _voiceBaseText.isEmpty
-            ? _lastTranscript
-            : '${_voiceBaseText.trimRight()} $_lastTranscript';
-        _promptCtrl.value = TextEditingValue(
-          text: merged,
-          selection: TextSelection.collapsed(offset: merged.length),
-        );
-      }
-    }
-    if (_voiceBound &&
-        !_voice.isListening &&
-        !_voice.isStarting &&
-        !_voice.isTranscribing) {
-      _voiceBound = false;
-    }
-    if (mounted) setState(() {});
+  void _hydrateConfigForm() {
+    final cfg = _ctrl.config;
+    if (cfg.isEmpty) return;
+    _configHydrated = true;
+    final src = (cfg['provider_source'] ?? 'hq').toString();
+    final hqId = (cfg['hq_provider_id'] ?? '').toString();
+    final hasMatch = _ctrl.availableProviders.any((p) => p['id'] == hqId);
+    _selectedProviderKey = (src == 'hq' && hasMatch) ? hqId : 'custom';
+    _vendor = (cfg['vendor'] ?? 'openai-compatible').toString();
+    _baseUrlCtrl.text = (cfg['base_url'] ?? '').toString();
+    _modelCtrl.text = (cfg['model'] ?? 'AI').toString();
+    _gateProfile = (cfg['gate_profile'] ?? 'floor').toString();
+    _captureBackend = (cfg['capture_backend'] ?? 'mss').toString();
+    _maxTurns = int.tryParse((cfg['max_turns'] ?? '10').toString()) ?? 10;
+    _disableTapOnMacos = cfg['disable_tap_on_macos'] != false;
+    _voiceLocale = (cfg['voice_locale'] ?? AgentVoiceService.localeVi).toString();
+    _voiceAutoRun = cfg['voice_auto_run'] != false;
+    _voiceSpeakReplies = cfg['voice_speak_replies'] != false;
+    setState(() {});
   }
 
-  Future<void> _toggleVoice() async {
-    HapticFeedback.selectionClick();
-    if (_voice.isListening || _voice.isStarting) {
-      if (_voice.isCaptureMode && _voice.isListening) {
-        await _voice.finishCapture();
-      } else {
-        _voiceBound = false;
-        await _voice.stop(discardLateEvents: false);
-      }
-      return;
-    }
-    _voiceBaseText = _promptCtrl.text;
-    _lastTranscript = '';
-    _voiceBound = true;
-    final ok = await _voice.start();
-    if (!ok && mounted) {
-      _voiceBound = false;
-      final voiceErr = (_voice.errorMessage ?? '').trim();
-      setState(() {
-        _errorMessage = voiceErr.isNotEmpty
-            ? voiceErr
-            : 'Không thể bật micro. Kiểm tra quyền Microphone của ứng dụng.';
-      });
-    }
-  }
-
-  Future<void> _loadStatus({bool silent = false}) async {
-    if (!widget.state.isConnected) {
-      if (!mounted) return;
-      setState(() {
-        _loadingStatus = false;
-        _errorMessage = 'Chưa kết nối tới Gateway. Hãy chọn máy chủ trước.';
-      });
-      return;
-    }
-    if (!silent && mounted) {
-      setState(() {
-        _loadingStatus = true;
-        _errorMessage = '';
-      });
-    }
-    try {
-      final res = await widget.state.fetchFreefallStatus(refresh: true);
-      if (!mounted) return;
-      final rawTasks = res['tasks'];
-      final tasks = rawTasks is List
-          ? rawTasks
-              .whereType<Map>()
-              .map((e) => e.cast<String, dynamic>())
-              .toList()
-          : const <Map<String, dynamic>>[];
-      setState(() {
-        _loadingStatus = false;
-        _installed = res['installed'] != false;
-        _active = res['active'] == true;
-        _mode = (res['mode'] ?? _mode).toString();
-        _appLabel = (res['app_label'] ?? _appLabel).toString();
-        _tasks = tasks;
-        final err = (res['last_error'] ?? '').toString().trim();
-        if (err.isNotEmpty && !silent) _errorMessage = err;
-      });
-      _syncPolling();
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _loadingStatus = false;
-        if (!silent) {
-          _errorMessage = _friendlyError(e);
-        }
-      });
-    }
-  }
-
-  Future<void> _observeScreen() async {
-    if (_observing || !widget.state.isConnected) return;
-    HapticFeedback.lightImpact();
-    setState(() {
-      _observing = true;
-      _errorMessage = '';
-      _statusMessage = 'Đang chụp màn hình trực tiếp…';
-    });
-    try {
-      final res = await widget.state.observeFreefall();
-      if (!mounted) return;
-      final b64 = (res['image_base64'] ?? '').toString();
-      Uint8List? bytes;
-      if (b64.isNotEmpty) {
-        try {
-          bytes = base64Decode(b64);
-        } catch (_) {}
-      }
-      final rawTasks = res['tasks'];
-      final tasks = rawTasks is List
-          ? rawTasks
-              .whereType<Map>()
-              .map((e) => e.cast<String, dynamic>())
-              .toList()
-          : _tasks;
-      setState(() {
-        _observing = false;
-        _installed = true;
-        _active = res['active'] == true;
-        _mode = (res['mode'] ?? _mode).toString();
-        _appLabel = (res['app_label'] ?? '').toString();
-        _screenshotBytes = bytes ?? _screenshotBytes;
-        _capturedAt = DateTime.now();
-        _tasks = tasks;
-        _statusMessage = _appLabel.isNotEmpty
-            ? 'Đã chụp màn hình · $_appLabel'
-            : 'Đã cập nhật khung hình màn hình';
-      });
-      _syncPolling();
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _observing = false;
-        _statusMessage = '';
-        _errorMessage = _friendlyError(e);
-      });
-    }
+  Map<String, dynamic> _collectConfigPayload({bool save = true}) {
+    final isCustom = _selectedProviderKey == 'custom';
+    final selectedProv = _ctrl.availableProviders
+        .where((p) => p['id'] == _selectedProviderKey)
+        .firstOrNull;
+    final source = isCustom
+        ? 'custom'
+        : (selectedProv?['source']?.toString() ?? 'hq');
+    return {
+      'provider_source': source,
+      'hq_provider_id': isCustom ? '' : _selectedProviderKey,
+      'vendor': _vendor,
+      'base_url': _baseUrlCtrl.text.trim(),
+      'model': _modelCtrl.text.trim().isEmpty ? 'AI' : _modelCtrl.text.trim(),
+      if (_apiKeyCtrl.text.trim().isNotEmpty) 'api_key': _apiKeyCtrl.text.trim(),
+      'decider': 'local',
+      'gate_profile': _gateProfile,
+      'capture_backend': _captureBackend,
+      'max_turns': _maxTurns,
+      'disable_tap_on_macos': _disableTapOnMacos,
+      'voice_locale': _voiceLocale,
+      'voice_auto_run': _voiceAutoRun,
+      'voice_speak_replies': _voiceSpeakReplies,
+      if (save) 'save': true,
+    };
   }
 
   Future<void> _selectMode(String targetMode) async {
-    if (_switchingMode || targetMode == _mode) return;
+    if (targetMode == _ctrl.mode) return;
     if (targetMode == 'drive') {
       final confirmed = await showDialog<bool>(
         context: context,
@@ -290,7 +409,7 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
             borderRadius: BorderRadius.circular(16),
           ),
           title: Text(
-            'Bật chế độ Điều khiển trực tiếp (Drive)?',
+            'Bật chế độ Điều khiển thật (Live Drive)?',
             style: TextStyle(
               fontSize: 16,
               fontWeight: FontWeight.w700,
@@ -298,7 +417,7 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
             ),
           ),
           content: Text(
-            'Freefall sẽ có quyền click chuột và gõ phím trực tiếp trên máy ${widget.state.activeHost?.name ?? 'hiện tại'}. Bạn luôn có thể dừng ngay bằng nút "Dừng khẩn cấp" hoặc nhấn Esc 2 lần.',
+            'Freefall sẽ có quyền click chuột, gõ phím và mở ứng dụng trên máy ${widget.state.activeHost?.name ?? 'hiện tại'}. Bạn luôn có thể bấm nút "Dừng khẩn cấp" bất cứ lúc nào.',
             style: TextStyle(
               fontSize: 13.5,
               height: 1.45,
@@ -316,196 +435,47 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
                 foregroundColor: Colors.white,
               ),
               onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('Bật chế độ Drive'),
+              child: const Text('Bật Điều khiển thật'),
             ),
           ],
         ),
       );
       if (confirmed != true || !mounted) return;
     }
-
     HapticFeedback.selectionClick();
-    setState(() {
-      _switchingMode = true;
-      _errorMessage = '';
-      _statusMessage = 'Đang chuyển sang chế độ $targetMode…';
-    });
-    try {
-      final res = await widget.state.setFreefallMode(targetMode);
-      if (!mounted) return;
-      setState(() {
-        _switchingMode = false;
-        _active = res['active'] == true;
-        _mode = (res['mode'] ?? targetMode).toString();
-        _statusMessage = 'Đã chuyển sang chế độ $_mode';
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _switchingMode = false;
-        _statusMessage = '';
-        _errorMessage = _friendlyError(e);
-      });
+    await _ctrl.selectMode(targetMode);
+  }
+
+  Future<void> _runPrompt({List<String>? lines}) async {
+    final text = _promptCtrl.text.trim();
+    final ok = await _ctrl.runCommand(text: text, lines: lines);
+    if (ok && lines == null && mounted) {
+      _promptCtrl.clear();
     }
   }
 
-  Future<void> _runCommand({
-    String? overrideText,
-    List<String>? lines,
-    bool replaceActive = false,
-  }) async {
-    if (_running || !widget.state.isConnected) return;
-    final text = (overrideText ?? _promptCtrl.text).trim();
-    if (text.isEmpty && (lines == null || lines.isEmpty)) {
-      setState(() {
-        _errorMessage = 'Hãy nhập hoặc nói yêu cầu để Freefall thực hiện.';
-      });
-      return;
-    }
-    final shouldReplace = replaceActive || _hasRunningTasks;
+  Future<void> _enterBackgroundVoiceMode() async {
     HapticFeedback.mediumImpact();
-    setState(() {
-      _running = true;
-      _errorMessage = '';
-      _statusMessage = lines != null
-          ? 'Đang gửi lệnh trực tiếp tới Freefall…'
-          : (shouldReplace
-              ? 'Đang dừng tác vụ cũ và chạy lệnh mới ($_mode)…'
-              : 'Đang giao tác vụ cho Freefall ($_mode)…');
-    });
-    try {
-      final res = await widget.state.runFreefallTask(
-        text: text,
-        lines: lines,
-        mode: _mode,
-        replaceActive: shouldReplace,
-      );
-      if (!mounted) return;
-      if (overrideText == null && lines == null) {
-        _promptCtrl.clear();
-      }
-      final result = res['result'];
-      setState(() {
-        _running = false;
-        _active = res['active'] == true;
-        _mode = (res['mode'] ?? _mode).toString();
-        _statusMessage = result is Map && (result['task_id'] ?? result['id']) != null
-            ? 'Đang thực thi tác vụ #${result['task_id'] ?? result['id']} (${_mode == 'drive' ? 'Điều khiển thật' : 'Thử an toàn'})'
-            : 'Freefall đã nhận lệnh thành công';
-      });
-      await _loadStatus(silent: true);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _running = false;
-        _statusMessage = '';
-        _errorMessage = _friendlyError(e);
-      });
-      await _loadStatus(silent: true);
-    }
+    await _ctrl.setBackgroundMode(true);
+    if (!mounted) return;
+    Navigator.of(context).pop();
   }
 
-  Future<void> _emergencyStop({bool force = false}) async {
-    if (_stopping || !widget.state.isConnected) return;
-    HapticFeedback.heavyImpact();
-    setState(() {
-      _stopping = true;
-      _errorMessage = '';
-      _statusMessage = force
-          ? 'Đang ngắt tiến trình Freefall về 0 MB RAM…'
-          : 'Đang dừng khẩn cấp Freefall…';
-    });
-    try {
-      final res = await widget.state.stopFreefall(force: force);
-      if (!mounted) return;
-      setState(() {
-        _stopping = false;
-        _active = res['active'] == true;
-        _statusMessage = _active
-            ? 'Đã dừng toàn bộ tác vụ Freefall'
-            : 'Đã dừng & giải phóng tiến trình Freefall (0 MB RAM)';
-      });
-      await _loadStatus(silent: true);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _stopping = false;
-        _statusMessage = '';
-        _errorMessage = _friendlyError(e);
-      });
-    }
-  }
-
-  Future<void> _runDoctor() async {
-    if (_runningDoctor || !widget.state.isConnected) return;
-    HapticFeedback.selectionClick();
-    setState(() {
-      _runningDoctor = true;
-      _errorMessage = '';
-      _statusMessage = 'Đang kiểm tra quyền hệ thống & sức khỏe Freefall…';
-    });
-    try {
-      final res = await widget.state.runFreefallDoctor();
-      if (!mounted) return;
-      setState(() {
-        _runningDoctor = false;
-        _installed = res['installed'] != false;
-        _doctorOutput = (res['output'] ?? '').toString().trim();
-        _statusMessage = res['ok'] == true
-            ? 'Kiểm tra Freefall hoàn tất (Sẵn sàng)'
-            : 'Kiểm tra Freefall phát hiện mục cần xử lý';
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _runningDoctor = false;
-        _statusMessage = '';
-        _errorMessage = _friendlyError(e);
-      });
-    }
-  }
-
-  Future<void> _attachScreenshotToChat() async {
-    final bytes = _screenshotBytes;
-    if (bytes == null || bytes.isEmpty) return;
-    try {
-      final ts = DateTime.now().millisecondsSinceEpoch;
-      final file = File('${Directory.systemTemp.path}/freefall_screen_$ts.jpg');
-      await file.writeAsBytes(bytes, flush: true);
-      widget.state.addPendingAttachment(
-        AgentPendingAttachment(
-          id: 'freefall_$ts',
-          filename: 'freefall_screen_$ts.jpg',
-          localPath: file.path,
-          sizeBytes: bytes.length,
-          isImage: true,
-        ),
-      );
-      if (!mounted) return;
-      widget.onAttachedScreenshotToChat?.call();
-      Navigator.of(context).pop();
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Đã đính kèm ảnh chụp màn hình Freefall vào khung chat.'),
-          duration: Duration(seconds: 2),
-        ),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _errorMessage = 'Không thể lưu ảnh đính kèm: $e');
-    }
-  }
-
-  String _friendlyError(Object err) {
-    final raw = err.toString().replaceFirst('Exception: ', '').trim();
-    if (raw.contains('404')) {
-      return 'Máy chủ Gateway hiện tại chưa cập nhật API Freefall (cần nạp lại Gateway v2.29.7+).';
-    }
-    return raw;
+  Future<void> _attachScreenshot() async {
+    final ok = await _ctrl.attachScreenshotToChat();
+    if (!ok || !mounted) return;
+    widget.onAttachedScreenshotToChat?.call();
+    Navigator.of(context).pop();
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Đã đính kèm ảnh chụp màn hình Freefall vào khung chat.'),
+        duration: Duration(seconds: 2),
+      ),
+    );
   }
 
   _FreefallModeSpec get _activeModeSpec => _kFreefallModes.firstWhere(
-        (m) => m.id == _mode,
+        (m) => m.id == _ctrl.mode,
         orElse: () => _kFreefallModes.first,
       );
 
@@ -517,28 +487,32 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
     final red = T3Colors.redOf(context);
     final hostName = widget.state.activeHost?.name ?? 'Máy hiện tại';
 
-    final (statusLabel, statusColor, statusIcon) = !_installed
+    final (statusLabel, statusColor, statusIcon) = !_ctrl.installed
         ? ('Chưa cài đặt', amber, CupertinoIcons.exclamationmark_triangle_fill)
-        : _active
-            ? ('Đang hoạt động', green, CupertinoIcons.circle_fill)
-            : ('Sẵn sàng (0 MB nền)', T3Colors.inkMuted(context), CupertinoIcons.pause_circle);
+        : _ctrl.isListening
+            ? ('Đang nghe giọng nói', red, CupertinoIcons.mic_fill)
+            : _ctrl.hasRunningTasks
+                ? ('Đang thực thi', green, CupertinoIcons.play_circle_fill)
+                : _ctrl.active
+                    ? ('Đang hoạt động', green, CupertinoIcons.circle_fill)
+                    : ('Sẵn sàng (0 MB nền)', T3Colors.inkMuted(context), CupertinoIcons.pause_circle);
 
     return Dialog(
       backgroundColor: T3Colors.surface(context),
       surfaceTintColor: Colors.transparent,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(18),
         side: BorderSide(color: T3Colors.border(context), width: 0.9),
       ),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 820, maxHeight: 680),
+        constraints: const BoxConstraints(maxWidth: 860, maxHeight: 720),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             // ── Header ────────────────────────────────────────────────────
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 14, 14),
+              padding: const EdgeInsets.fromLTRB(20, 14, 14, 12),
               child: Row(
                 children: [
                   Container(
@@ -613,7 +587,7 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          'Máy đích: $hostName · Voice & Screen Agent (nhấn Esc ×2 để dừng nhanh)',
+                          'Máy đích: $hostName · Vision LLM: ${_ctrl.providerSpec.isNotEmpty ? _ctrl.providerSpec : 'Đang nạp…'}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -625,28 +599,62 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                      minimumSize: const Size(0, 32),
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      side: BorderSide(color: T3Colors.border(context)),
-                      foregroundColor: T3Colors.ink(context),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(9),
-                      ),
+                  // Tab Switcher
+                  Container(
+                    padding: const EdgeInsets.all(3),
+                    decoration: BoxDecoration(
+                      color: T3Colors.elevated(context),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: T3Colors.border(context), width: 0.75),
                     ),
-                    onPressed: _runningDoctor ? null : _runDoctor,
-                    icon: _runningDoctor
-                        ? const SizedBox(
-                            width: 12,
-                            height: 12,
-                            child: CircularProgressIndicator(strokeWidth: 1.8),
-                          )
-                        : const Icon(CupertinoIcons.checkmark_seal, size: 14),
-                    label: const Text(
-                      'Kiểm tra',
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _buildTabPill(
+                          context,
+                          index: 0,
+                          icon: CupertinoIcons.play_circle,
+                          label: 'Điều khiển',
+                        ),
+                        _buildTabPill(
+                          context,
+                          index: 1,
+                          icon: CupertinoIcons.slider_horizontal_3,
+                          label: 'Cấu hình',
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Tooltip(
+                    message: 'Thu nhỏ thành thanh nổi chạy nền & bật nghe giọng nói',
+                    child: OutlinedButton.icon(
+                      key: const ValueKey('freefall_background_btn'),
+                      style: OutlinedButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        minimumSize: const Size(0, 32),
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        side: BorderSide(
+                          color: _ctrl.backgroundMode
+                              ? accent
+                              : T3Colors.border(context),
+                        ),
+                        backgroundColor: _ctrl.backgroundMode
+                            ? T3Colors.activeWash(context)
+                            : null,
+                        foregroundColor: _ctrl.backgroundMode
+                            ? accent
+                            : T3Colors.ink(context),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(9),
+                        ),
+                      ),
+                      onPressed: _enterBackgroundVoiceMode,
+                      icon: const Icon(CupertinoIcons.waveform, size: 13.5),
+                      label: const Text(
+                        'Chạy nền',
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                      ),
                     ),
                   ),
                   const SizedBox(width: 4),
@@ -666,74 +674,57 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
             ),
             Divider(height: 1, color: T3Colors.border(context)),
 
-            // ── Main Content ──────────────────────────────────────────────
+            // ── Tab Body ──────────────────────────────────────────────────
             Flexible(
-              child: LayoutBuilder(
-                builder: (ctx, box) {
-                  final wide = box.maxWidth >= 660;
-                  final preview = _buildPreviewPane(context, accent: accent);
-                  final controls = _buildControlPane(
-                    context,
-                    accent: accent,
-                    red: red,
-                    amber: amber,
-                    green: green,
-                  );
+              child: _activeTab == 0
+                  ? _buildControlTab(context, accent: accent, green: green, amber: amber, red: red, hostName: hostName)
+                  : _buildConfigTab(context, accent: accent, green: green, amber: amber, red: red),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
-                  return SingleChildScrollView(
-                    padding: const EdgeInsets.all(18),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (!_installed) ...[
-                          _buildBanner(
-                            context,
-                            icon: CupertinoIcons.exclamationmark_triangle_fill,
-                            color: amber,
-                            text:
-                                'Chưa phát hiện Freefall trên máy $hostName. Chạy `python3 scripts/setup_freefall.py` để cài đặt tự động cho macOS / Windows / Ubuntu.',
-                          ),
-                          const SizedBox(height: 12),
-                        ],
-                        if (_errorMessage.isNotEmpty) ...[
-                          _buildBanner(
-                            context,
-                            icon: CupertinoIcons.xmark_octagon_fill,
-                            color: red,
-                            text: _errorMessage,
-                          ),
-                          const SizedBox(height: 12),
-                        ] else if (_statusMessage.isNotEmpty) ...[
-                          _buildBanner(
-                            context,
-                            icon: CupertinoIcons.info_circle_fill,
-                            color: accent,
-                            text: _statusMessage,
-                          ),
-                          const SizedBox(height: 12),
-                        ],
-                        if (wide)
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Expanded(flex: 11, child: preview),
-                              const SizedBox(width: 16),
-                              Expanded(flex: 12, child: controls),
-                            ],
-                          )
-                        else ...[
-                          preview,
-                          const SizedBox(height: 16),
-                          controls,
-                        ],
-                        if (_doctorOutput.isNotEmpty) ...[
-                          const SizedBox(height: 14),
-                          _buildDoctorBox(context),
-                        ],
-                      ],
-                    ),
-                  );
-                },
+  Widget _buildTabPill(
+    BuildContext context, {
+    required int index,
+    required IconData icon,
+    required String label,
+  }) {
+    final selected = _activeTab == index;
+    final accent = T3Colors.accent(context);
+    return InkWell(
+      key: ValueKey('freefall_tab_$index'),
+      borderRadius: BorderRadius.circular(8),
+      onTap: () {
+        setState(() => _activeTab = index);
+        if (index == 1 && _ctrl.config.isEmpty) {
+          unawaited(_ctrl.loadConfig());
+        }
+      },
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(
+          color: selected ? T3Colors.surface(context) : Colors.transparent,
+          borderRadius: BorderRadius.circular(8),
+          boxShadow: selected ? T3Colors.quietShadow(context) : null,
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              icon,
+              size: 13,
+              color: selected ? accent : T3Colors.inkSecondary(context),
+            ),
+            const SizedBox(width: 5),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                color: selected ? T3Colors.ink(context) : T3Colors.inkSecondary(context),
               ),
             ),
           ],
@@ -742,45 +733,95 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
     );
   }
 
-  Widget _buildBanner(
+  // ── TAB 1: ĐIỀU KHIỂN ─────────────────────────────────────────────────────
+
+  Widget _buildControlTab(
     BuildContext context, {
-    required IconData icon,
-    required Color color,
-    required String text,
+    required Color accent,
+    required Color green,
+    required Color amber,
+    required Color red,
+    required String hostName,
   }) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.10),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: color.withValues(alpha: 0.28), width: 0.75),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(top: 1),
-            child: Icon(icon, size: 15, color: color),
+    return LayoutBuilder(
+      builder: (ctx, box) {
+        final wide = box.maxWidth >= 660;
+        final preview = _buildPreviewPane(context, accent: accent);
+        final controls = _buildControlPane(
+          context,
+          accent: accent,
+          red: red,
+          amber: amber,
+          green: green,
+        );
+
+        return SingleChildScrollView(
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (!_ctrl.installed) ...[
+                _buildBanner(
+                  context,
+                  icon: CupertinoIcons.exclamationmark_triangle_fill,
+                  color: amber,
+                  text:
+                      'Chưa phát hiện Freefall trên máy $hostName. Chạy `python3 scripts/setup_freefall.py` để cài đặt tự động.',
+                ),
+                const SizedBox(height: 12),
+              ],
+              if (_ctrl.errorMessage.isNotEmpty) ...[
+                _buildBanner(
+                  context,
+                  icon: CupertinoIcons.xmark_octagon_fill,
+                  color: red,
+                  text: _ctrl.errorMessage,
+                  trailing: _ctrl.isVoicePermissionError
+                      ? TextButton(
+                          onPressed: () =>
+                              unawaited(_ctrl.openVoiceSystemSettings()),
+                          child: const Text('Mở Cài đặt Micro'),
+                        )
+                      : null,
+                ),
+                const SizedBox(height: 12),
+              ] else if (_ctrl.statusMessage.isNotEmpty) ...[
+                _buildBanner(
+                  context,
+                  icon: CupertinoIcons.info_circle_fill,
+                  color: accent,
+                  text: _ctrl.statusMessage,
+                ),
+                const SizedBox(height: 12),
+              ],
+              if (wide)
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(flex: 11, child: preview),
+                    const SizedBox(width: 16),
+                    Expanded(flex: 12, child: controls),
+                  ],
+                )
+              else ...[
+                preview,
+                const SizedBox(height: 16),
+                controls,
+              ],
+              if (_ctrl.doctorOutput.isNotEmpty) ...[
+                const SizedBox(height: 14),
+                _buildDoctorBox(context),
+              ],
+            ],
           ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: SelectableText(
-              text,
-              style: TextStyle(
-                fontSize: 12.5,
-                height: 1.4,
-                color: T3Colors.ink(context),
-              ),
-            ),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 
   Widget _buildPreviewPane(BuildContext context, {required Color accent}) {
-    final capTime = _capturedAt != null
-        ? '${_capturedAt!.hour.toString().padLeft(2, '0')}:${_capturedAt!.minute.toString().padLeft(2, '0')}:${_capturedAt!.second.toString().padLeft(2, '0')}'
+    final capTime = _ctrl.capturedAt != null
+        ? '${_ctrl.capturedAt!.hour.toString().padLeft(2, '0')}:${_ctrl.capturedAt!.minute.toString().padLeft(2, '0')}:${_ctrl.capturedAt!.second.toString().padLeft(2, '0')}'
         : '';
 
     return Container(
@@ -803,8 +844,8 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  _appLabel.isNotEmpty
-                      ? 'Màn hình trực tiếp · $_appLabel'
+                  _ctrl.appLabel.isNotEmpty
+                      ? 'Màn hình trực tiếp · ${_ctrl.appLabel}'
                       : 'Màn hình trực tiếp',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -837,9 +878,9 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
                   border: Border.all(color: T3Colors.border(context)),
                   borderRadius: BorderRadius.circular(10),
                 ),
-                child: _screenshotBytes != null
+                child: _ctrl.screenshotBytes != null
                     ? Image.memory(
-                        _screenshotBytes!,
+                        _ctrl.screenshotBytes!,
                         fit: BoxFit.contain,
                         gaplessPlayback: true,
                       )
@@ -883,8 +924,10 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
                       borderRadius: BorderRadius.circular(9),
                     ),
                   ),
-                  onPressed: _observing ? null : _observeScreen,
-                  icon: _observing
+                  onPressed: _ctrl.observing
+                      ? null
+                      : () => unawaited(_ctrl.observeScreen()),
+                  icon: _ctrl.observing
                       ? const SizedBox(
                           width: 13,
                           height: 13,
@@ -896,7 +939,7 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
                           color: accent,
                         ),
                   label: Text(
-                    _observing ? 'Đang chụp…' : 'Chụp màn hình',
+                    _ctrl.observing ? 'Đang chụp…' : 'Chụp màn hình',
                     style: const TextStyle(
                       fontSize: 12.5,
                       fontWeight: FontWeight.w600,
@@ -905,23 +948,52 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
                 ),
               ),
               const SizedBox(width: 8),
-              Tooltip(
-                message: 'Đính kèm ảnh chụp này vào khung chat hiện tại để AI phân tích',
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(0, 34),
+                  foregroundColor: T3Colors.ink(context),
+                  side: BorderSide(color: T3Colors.border(context)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(9),
+                  ),
+                ),
+                onPressed: _ctrl.screenshotBytes != null
+                    ? () => unawaited(_attachScreenshot())
+                    : null,
+                icon: const Icon(CupertinoIcons.paperclip, size: 14),
+                label: const Text(
+                  'Gửi vào Chat',
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
                 child: OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(
-                    minimumSize: const Size(0, 34),
-                    foregroundColor: T3Colors.ink(context),
+                    minimumSize: const Size(0, 32),
+                    foregroundColor: T3Colors.inkSecondary(context),
                     side: BorderSide(color: T3Colors.border(context)),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(9),
                     ),
                   ),
-                  onPressed:
-                      _screenshotBytes != null ? _attachScreenshotToChat : null,
-                  icon: const Icon(CupertinoIcons.paperclip, size: 14),
+                  onPressed: _ctrl.runningDoctor
+                      ? null
+                      : () => unawaited(_ctrl.runDoctor()),
+                  icon: _ctrl.runningDoctor
+                      ? const SizedBox(
+                          width: 12,
+                          height: 12,
+                          child: CircularProgressIndicator(strokeWidth: 1.6),
+                        )
+                      : const Icon(CupertinoIcons.checkmark_seal, size: 14),
                   label: const Text(
-                    'Gửi vào Chat',
-                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                    'Kiểm tra quyền (Doctor)',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
                   ),
                 ),
               ),
@@ -940,12 +1012,13 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
     required Color green,
   }) {
     final spec = _activeModeSpec;
+    final listening = _ctrl.isListening;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         // 1. Safety Mode Selector
         Text(
-          'CHẾ ĐỘ AN TOÀN',
+          'CHẾ ĐỘ THỰC THI',
           style: TextStyle(
             fontSize: 11,
             fontWeight: FontWeight.w700,
@@ -958,11 +1031,11 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
           spacing: 6,
           runSpacing: 6,
           children: _kFreefallModes.map((m) {
-            final selected = _mode == m.id;
+            final selected = _ctrl.mode == m.id;
             final chipColor = m.isLiveControl ? amber : accent;
             return InkWell(
               borderRadius: BorderRadius.circular(9),
-              onTap: _switchingMode ? null : () => _selectMode(m.id),
+              onTap: _ctrl.switchingMode ? null : () => _selectMode(m.id),
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
                 decoration: BoxDecoration(
@@ -1008,11 +1081,56 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
             color: T3Colors.inkSecondary(context),
           ),
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 12),
 
-        // 2. Command Input + Voice Mic
+        // 2. Voice Command Live Strip (when listening or transcribing)
+        if (listening || _ctrl.isTranscribing) ...[
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+            decoration: BoxDecoration(
+              color: red.withValues(alpha: 0.10),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: red.withValues(alpha: 0.35)),
+            ),
+            child: Row(
+              children: [
+                Icon(CupertinoIcons.mic_fill, size: 15, color: red),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    _ctrl.isTranscribing
+                        ? 'Đang chuyển giọng nói thành lệnh…'
+                        : (_ctrl.liveTranscript.isNotEmpty
+                            ? _ctrl.liveTranscript
+                            : 'Đang lắng nghe (${_ctrl.voiceLocale})… nói xong im lặng 1.8s sẽ tự chạy'),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: T3Colors.ink(context),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                TextButton(
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    foregroundColor: red,
+                  ),
+                  onPressed: () =>
+                      unawaited(_ctrl.stopVoiceListening(commit: true)),
+                  child: const Text('Gửi ngay'),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+        ],
+
+        // 3. Command Input + Voice Mic
         Text(
-          'YÊU CẦU CHO FREEFALL',
+          'RA LỆNH BẰNG CHỮ HOẶC GIỌNG NÓI',
           style: TextStyle(
             fontSize: 11,
             fontWeight: FontWeight.w700,
@@ -1038,7 +1156,7 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
                   minLines: 2,
                   maxLines: 4,
                   textInputAction: TextInputAction.send,
-                  onSubmitted: (_) => unawaited(_runCommand()),
+                  onSubmitted: (_) => unawaited(_runPrompt()),
                   style: TextStyle(
                     fontSize: 13.5,
                     color: T3Colors.ink(context),
@@ -1046,9 +1164,8 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
                   decoration: InputDecoration(
                     isDense: true,
                     border: InputBorder.none,
-                    hintText: _voice.isListening
-                        ? 'Đang nghe giọng nói…'
-                        : 'Ví dụ: Mở Safari, khoanh vùng nút Cài đặt, kiểm tra thông báo…',
+                    hintText:
+                        'Ví dụ: Mở Microsoft Word, Mở Calculator, Xem màn hình đang mở gì…',
                     hintStyle: TextStyle(
                       fontSize: 13,
                       color: T3Colors.inkMuted(context),
@@ -1058,63 +1175,34 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
               ),
               const SizedBox(width: 6),
               Tooltip(
-                message: _voice.isListening
-                    ? 'Dừng ghi giọng nói'
-                    : 'Nói yêu cầu bằng micro (tiếng Việt / Anh)',
+                message: listening
+                    ? 'Bấm để dừng nghe & chạy lệnh vừa nói'
+                    : 'Nói lệnh bằng micro (nói xong tự chạy Freefall)',
                 child: IconButton(
-                  constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+                  key: const ValueKey('freefall_mic_button'),
+                  constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
                   style: IconButton.styleFrom(
-                    backgroundColor: _voice.isListening
-                        ? red.withValues(alpha: 0.16)
-                        : T3Colors.surface(context),
+                    backgroundColor: listening
+                        ? red.withValues(alpha: 0.18)
+                        : T3Colors.activeWash(context),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(9),
                     ),
                   ),
-                  onPressed: _toggleVoice,
+                  onPressed: () => unawaited(_ctrl.toggleVoiceListening()),
                   icon: Icon(
-                    _voice.isListening
-                        ? CupertinoIcons.mic_fill
-                        : CupertinoIcons.mic,
-                    size: 16,
-                    color: _voice.isListening ? red : T3Colors.inkSecondary(context),
+                    listening ? CupertinoIcons.mic_fill : CupertinoIcons.mic,
+                    size: 16.5,
+                    color: listening ? red : accent,
                   ),
                 ),
               ),
             ],
           ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 12),
 
-        // Quick starter chips
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          children: [
-            _buildQuickChip(
-              context,
-              label: 'Chụp & mô tả màn hình',
-              icon: CupertinoIcons.eye,
-              onTap: _observeScreen,
-            ),
-            _buildQuickChip(
-              context,
-              label: 'Xóa nét vẽ chỉ dẫn',
-              icon: CupertinoIcons.clear,
-              onTap: () => unawaited(_runCommand(lines: const ['clear'])),
-            ),
-            if (_active)
-              _buildQuickChip(
-                context,
-                label: 'Ngắt tiến trình (0 MB)',
-                icon: CupertinoIcons.power,
-                onTap: () => unawaited(_emergencyStop(force: true)),
-              ),
-          ],
-        ),
-        const SizedBox(height: 14),
-
-        // 3. Primary Run & Destructive Emergency Stop
+        // 4. Primary Run & Destructive Emergency Stop
         Row(
           children: [
             Expanded(
@@ -1127,10 +1215,10 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
                     borderRadius: BorderRadius.circular(10),
                   ),
                 ),
-                onPressed: (_running || !_installed)
+                onPressed: (_ctrl.runningCommand || !_ctrl.installed)
                     ? null
-                    : () => unawaited(_runCommand()),
-                icon: _running
+                    : () => unawaited(_runPrompt()),
+                icon: _ctrl.runningCommand
                     ? SizedBox(
                         width: 14,
                         height: 14,
@@ -1141,9 +1229,11 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
                       )
                     : const Icon(CupertinoIcons.play_fill, size: 14),
                 label: Text(
-                  _running
+                  _ctrl.runningCommand
                       ? 'Đang gửi…'
-                      : (_hasRunningTasks ? 'Dừng & chạy mới' : 'Chạy Freefall'),
+                      : (_ctrl.hasRunningTasks
+                          ? 'Dừng & chạy mới'
+                          : 'Chạy Freefall'),
                   style: const TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w700,
@@ -1162,10 +1252,10 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
                   borderRadius: BorderRadius.circular(10),
                 ),
               ),
-              onPressed: _stopping
+              onPressed: _ctrl.stopping
                   ? null
-                  : () => unawaited(_emergencyStop(force: false)),
-              icon: _stopping
+                  : () => unawaited(_ctrl.emergencyStop(force: false)),
+              icon: _ctrl.stopping
                   ? SizedBox(
                       width: 13,
                       height: 13,
@@ -1184,11 +1274,11 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
         ),
         const SizedBox(height: 14),
 
-        // 4. Tasks Timeline
+        // 5. Tasks Timeline
         Row(
           children: [
             Text(
-              'TÁC VỤ FREEFALL (${_tasks.length})',
+              'TÁC VỤ FREEFALL (${_ctrl.tasks.length})',
               style: TextStyle(
                 fontSize: 11,
                 fontWeight: FontWeight.w700,
@@ -1197,7 +1287,7 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
               ),
             ),
             const Spacer(),
-            if (_loadingStatus)
+            if (_ctrl.loadingStatus)
               const SizedBox(
                 width: 12,
                 height: 12,
@@ -1206,7 +1296,7 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
             else
               InkWell(
                 borderRadius: BorderRadius.circular(6),
-                onTap: () => unawaited(_loadStatus()),
+                onTap: () => unawaited(_ctrl.loadStatus()),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                   child: Row(
@@ -1233,18 +1323,19 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
         ),
         const SizedBox(height: 6),
         Container(
-          constraints: const BoxConstraints(minHeight: 72, maxHeight: 148),
+          constraints: const BoxConstraints(minHeight: 84, maxHeight: 170),
           decoration: BoxDecoration(
             color: T3Colors.canvas(context),
             borderRadius: BorderRadius.circular(11),
             border: Border.all(color: T3Colors.border(context), width: 0.75),
           ),
-          child: _tasks.isEmpty
+          child: _ctrl.tasks.isEmpty
               ? Center(
                   child: Padding(
                     padding: const EdgeInsets.all(14),
                     child: Text(
-                      'Chưa có tác vụ nào trong phiên hiện tại.',
+                      'Chưa có tác vụ nào. Hãy gõ lệnh hoặc bấm biểu tượng Micro để nói.',
+                      textAlign: TextAlign.center,
                       style: TextStyle(
                         fontSize: 12,
                         color: T3Colors.inkMuted(context),
@@ -1254,14 +1345,14 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
                 )
               : ListView.separated(
                   shrinkWrap: true,
-                  padding: const EdgeInsets.all(8),
-                  itemCount: _tasks.length,
+                  padding: const EdgeInsets.all(9),
+                  itemCount: _ctrl.tasks.length,
                   separatorBuilder: (_, __) => Divider(
-                    height: 10,
+                    height: 12,
                     color: T3Colors.border(context),
                   ),
                   itemBuilder: (ctx, i) {
-                    final t = _tasks[_tasks.length - 1 - i];
+                    final t = _ctrl.tasks[_ctrl.tasks.length - 1 - i];
                     final id = (t['task_id'] ?? t['id'])?.toString() ?? '?';
                     final st = (t['state'] ?? t['outcome'] ?? 'unknown').toString();
                     final label = (t['title'] ?? t['text'] ?? 'Tác vụ #$id').toString();
@@ -1344,37 +1435,544 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
     );
   }
 
-  Widget _buildQuickChip(
+  // ── TAB 2: CẤU HÌNH VISION LLM & GIỌNG NÓI ────────────────────────────────
+
+  Widget _buildConfigTab(
     BuildContext context, {
-    required String label,
-    required IconData icon,
-    required VoidCallback onTap,
+    required Color accent,
+    required Color green,
+    required Color amber,
+    required Color red,
   }) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(8),
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-        decoration: BoxDecoration(
-          color: T3Colors.elevated(context),
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: T3Colors.border(context), width: 0.75),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 12.5, color: T3Colors.inkSecondary(context)),
-            const SizedBox(width: 5),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w500,
-                color: T3Colors.ink(context),
+    final testRes = _ctrl.testResult;
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Engine identity info
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: T3Colors.activeWash(context),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: accent.withValues(alpha: 0.25)),
+            ),
+            child: Row(
+              children: [
+                Icon(CupertinoIcons.sparkles, size: 18, color: accent),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Động cơ: Freefall v0.4.0 (Gọi trực tiếp Vision LLM)',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: T3Colors.ink(context),
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Freefall gửi ảnh màn hình trực tiếp tới Vision LLM chọn bên dưới (không chạy qua Antigravity / Hermes / Harness). API Key của Provider HQ Studio được nạp động lúc chạy, không ghi ra file TOML.',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          height: 1.38,
+                          color: T3Colors.inkSecondary(context),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+
+          if (_ctrl.errorMessage.isNotEmpty) ...[
+            _buildBanner(
+              context,
+              icon: CupertinoIcons.xmark_octagon_fill,
+              color: red,
+              text: _ctrl.errorMessage,
+            ),
+            const SizedBox(height: 12),
+          ] else if (_ctrl.statusMessage.isNotEmpty) ...[
+            _buildBanner(
+              context,
+              icon: CupertinoIcons.checkmark_circle_fill,
+              color: green,
+              text: _ctrl.statusMessage,
+            ),
+            const SizedBox(height: 12),
+          ],
+
+          // Provider picker
+          Text(
+            'NGUỒN VISION LLM',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.4,
+              color: T3Colors.inkMuted(context),
+            ),
+          ),
+          const SizedBox(height: 8),
+          DropdownButtonFormField<String>(
+            initialValue: _selectedProviderKey,
+            isExpanded: true,
+            decoration: _inputDeco(context, 'Chọn Provider từ HQ AI Studio'),
+            dropdownColor: T3Colors.surface(context),
+            items: [
+              for (final p in _ctrl.availableProviders)
+                DropdownMenuItem<String>(
+                  value: p['id'].toString(),
+                  child: Text(
+                    '${p['name']} (${p['base_url']})',
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 13, color: T3Colors.ink(context)),
+                  ),
+                ),
+              DropdownMenuItem<String>(
+                value: 'custom',
+                child: Text(
+                  'Tùy chỉnh (Custom OpenAI-Compatible / API Key riêng)',
+                  style: TextStyle(fontSize: 13, color: T3Colors.ink(context)),
+                ),
+              ),
+            ],
+            onChanged: (val) {
+              if (val == null) return;
+              setState(() {
+                _selectedProviderKey = val;
+                final match = _ctrl.availableProviders
+                    .where((p) => p['id'] == val)
+                    .firstOrNull;
+                if (match != null) {
+                  _baseUrlCtrl.text = (match['base_url'] ?? '').toString();
+                  _vendor = (match['vendor'] ?? 'openai-compatible').toString();
+                  final m = (match['model'] ?? '').toString().trim();
+                  if (m.isNotEmpty) _modelCtrl.text = m;
+                }
+              });
+            },
+          ),
+          const SizedBox(height: 10),
+
+          Row(
+            children: [
+              Expanded(
+                flex: 3,
+                child: TextField(
+                  controller: _baseUrlCtrl,
+                  style: TextStyle(fontSize: 13, color: T3Colors.ink(context)),
+                  decoration: _inputDeco(
+                    context,
+                    'Base URL (VD: https://toke.hoangquoc.click/v1)',
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                flex: 2,
+                child: TextField(
+                  controller: _modelCtrl,
+                  style: TextStyle(fontSize: 13, color: T3Colors.ink(context)),
+                  decoration: _inputDeco(context, 'Model Vision (VD: AI)'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(0, 42),
+                  foregroundColor: T3Colors.ink(context),
+                  side: BorderSide(color: T3Colors.border(context)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+                onPressed: _ctrl.loadingModels
+                    ? null
+                    : () => unawaited(
+                          _ctrl.fetchModels(
+                            baseUrl: _baseUrlCtrl.text.trim(),
+                            hqProviderId: _selectedProviderKey == 'custom'
+                                ? ''
+                                : _selectedProviderKey,
+                            apiKey: _apiKeyCtrl.text.trim(),
+                          ),
+                        ),
+                icon: _ctrl.loadingModels
+                    ? const SizedBox(
+                        width: 13,
+                        height: 13,
+                        child: CircularProgressIndicator(strokeWidth: 1.8),
+                      )
+                    : const Icon(CupertinoIcons.cloud_download, size: 15),
+                label: const Text('Tải model', style: TextStyle(fontSize: 12.5)),
+              ),
+            ],
+          ),
+
+          if (_ctrl.fetchedModels.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: _ctrl.fetchedModels.take(12).map((m) {
+                final selected = _modelCtrl.text.trim() == m;
+                return ActionChip(
+                  label: Text(
+                    m,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                      color: selected ? accent : T3Colors.ink(context),
+                    ),
+                  ),
+                  backgroundColor: selected
+                      ? T3Colors.activeWash(context)
+                      : T3Colors.elevated(context),
+                  side: BorderSide(
+                    color: selected ? accent : T3Colors.border(context),
+                  ),
+                  onPressed: () => setState(() => _modelCtrl.text = m),
+                );
+              }).toList(),
+            ),
+          ],
+
+          if (_selectedProviderKey == 'custom') ...[
+            const SizedBox(height: 10),
+            TextField(
+              controller: _apiKeyCtrl,
+              obscureText: true,
+              style: TextStyle(fontSize: 13, color: T3Colors.ink(context)),
+              decoration: _inputDeco(
+                context,
+                'API Key riêng (để trống nếu dùng local như LM Studio / Ollama)',
               ),
             ),
           ],
-        ),
+
+          const SizedBox(height: 16),
+          Text(
+            'GIỌNG NÓI, CHẠY NỀN & AN TOÀN',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.4,
+              color: T3Colors.inkMuted(context),
+            ),
+          ),
+          const SizedBox(height: 8),
+
+          Material(
+            color: T3Colors.canvas(context),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: BorderSide(color: T3Colors.border(context), width: 0.8),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          initialValue: _voiceLocale,
+                          isExpanded: true,
+                          decoration: _inputDeco(context, 'Ngôn ngữ giọng nói'),
+                          dropdownColor: T3Colors.surface(context),
+                          items: [
+                            DropdownMenuItem(
+                              value: 'vi-VN',
+                              child: Text(
+                                'Tiếng Việt (vi-VN)',
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 13, color: T3Colors.ink(context)),
+                              ),
+                            ),
+                            DropdownMenuItem(
+                              value: 'en-US',
+                              child: Text(
+                                'English (en-US)',
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 13, color: T3Colors.ink(context)),
+                              ),
+                            ),
+                          ],
+                          onChanged: (v) {
+                            if (v != null) setState(() => _voiceLocale = v);
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          initialValue: _gateProfile,
+                          isExpanded: true,
+                          decoration: _inputDeco(context, 'Hồ sơ an toàn (Safety Gate)'),
+                          dropdownColor: T3Colors.surface(context),
+                          items: [
+                            DropdownMenuItem(
+                              value: 'floor',
+                              child: Text(
+                                'Floor (Khuyến nghị)',
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 12.5, color: T3Colors.ink(context)),
+                              ),
+                            ),
+                            DropdownMenuItem(
+                              value: 'main',
+                              child: Text(
+                                'Main (Nghiêm ngặt)',
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 12.5, color: T3Colors.ink(context)),
+                              ),
+                            ),
+                          ],
+                          onChanged: (v) {
+                            if (v != null) setState(() => _gateProfile = v);
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      SizedBox(
+                        width: 126,
+                        child: DropdownButtonFormField<int>(
+                          initialValue: [4, 6, 8, 10, 12, 20].contains(_maxTurns)
+                              ? _maxTurns
+                              : 10,
+                          isExpanded: true,
+                          decoration: _inputDeco(context, 'Số lượt tối đa'),
+                          dropdownColor: T3Colors.surface(context),
+                          items: const [4, 6, 8, 10, 12, 20]
+                              .map((n) => DropdownMenuItem(
+                                    value: n,
+                                    child: Text(
+                                      '$n lượt',
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ))
+                              .toList(),
+                          onChanged: (v) {
+                            if (v != null) setState(() => _maxTurns = v);
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  SwitchListTile.adaptive(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      'Tự động chạy Freefall ngay sau khi nói xong',
+                      style: TextStyle(fontSize: 13, color: T3Colors.ink(context)),
+                    ),
+                    subtitle: Text(
+                      'Tự nhận diện điểm dừng 1.8 giây và thực thi ngay không cần bấm gửi',
+                      style: TextStyle(fontSize: 11.5, color: T3Colors.inkMuted(context)),
+                    ),
+                    value: _voiceAutoRun,
+                    onChanged: (v) => setState(() => _voiceAutoRun = v),
+                  ),
+                  SwitchListTile.adaptive(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      'Đọc xác nhận bằng giọng nói (TTS) khi chạy nền',
+                      style: TextStyle(fontSize: 13, color: T3Colors.ink(context)),
+                    ),
+                    value: _voiceSpeakReplies,
+                    onChanged: (v) => setState(() => _voiceSpeakReplies = v),
+                  ),
+                  SwitchListTile.adaptive(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      'Chặn lỗi tự ngắt gõ phím IME trên macOS (--no-tap)',
+                      style: TextStyle(fontSize: 13, color: T3Colors.ink(context)),
+                    ),
+                    subtitle: Text(
+                      'Khuyến nghị Bật khi dùng bộ gõ tiếng Việt trên macOS (Windows tự giữ hook chuẩn)',
+                      style: TextStyle(fontSize: 11.5, color: T3Colors.inkMuted(context)),
+                    ),
+                    value: _disableTapOnMacos,
+                    onChanged: (v) => setState(() => _disableTapOnMacos = v),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+
+          // Vision test result card
+          if (testRes != null) ...[
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: (testRes['ok'] == true ? green : red).withValues(alpha: 0.10),
+                borderRadius: BorderRadius.circular(11),
+                border: Border.all(
+                  color: (testRes['ok'] == true ? green : red).withValues(alpha: 0.35),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    testRes['ok'] == true
+                        ? 'Test Vision LLM THÀNH CÔNG · ${testRes['latency_ms']} ms (${testRes['provider_spec']})'
+                        : 'Test Vision LLM THẤT BẠI · ${testRes['provider_spec']}',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: testRes['ok'] == true ? green : red,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  SelectableText(
+                    (testRes['ok'] == true ? testRes['reply'] : testRes['error'])
+                        .toString(),
+                    style: TextStyle(
+                      fontSize: 12,
+                      height: 1.4,
+                      color: T3Colors.ink(context),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
+
+          // Save & Test buttons
+          Row(
+            children: [
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(0, 38),
+                  foregroundColor: T3Colors.ink(context),
+                  side: BorderSide(color: T3Colors.border(context)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+                onPressed: _ctrl.testingProvider
+                    ? null
+                    : () => unawaited(
+                          _ctrl.testVisionProvider(
+                            _collectConfigPayload(save: false),
+                          ),
+                        ),
+                icon: _ctrl.testingProvider
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 1.8),
+                      )
+                    : Icon(CupertinoIcons.eye_fill, size: 15, color: accent),
+                label: Text(
+                  _ctrl.testingProvider ? 'Đang test ảnh thật…' : 'Test Vision LLM',
+                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                ),
+              ),
+              const Spacer(),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(150, 38),
+                  backgroundColor: accent,
+                  foregroundColor: T3Colors.onAccent(context),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+                onPressed: _ctrl.savingConfig
+                    ? null
+                    : () => unawaited(
+                          _ctrl.saveConfig(_collectConfigPayload(save: true)),
+                        ),
+                icon: _ctrl.savingConfig
+                    ? SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: T3Colors.onAccent(context),
+                        ),
+                      )
+                    : const Icon(CupertinoIcons.checkmark_alt, size: 16),
+                label: Text(
+                  _ctrl.savingConfig ? 'Đang lưu…' : 'Lưu cấu hình',
+                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  InputDecoration _inputDeco(BuildContext context, String label) {
+    return InputDecoration(
+      labelText: label,
+      labelStyle: TextStyle(fontSize: 12, color: T3Colors.inkMuted(context)),
+      isDense: true,
+      filled: true,
+      fillColor: T3Colors.surface(context),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: BorderSide(color: T3Colors.border(context)),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: BorderSide(color: T3Colors.border(context)),
+      ),
+    );
+  }
+
+  Widget _buildBanner(
+    BuildContext context, {
+    required IconData icon,
+    required Color color,
+    required String text,
+    Widget? trailing,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: color.withValues(alpha: 0.28), width: 0.75),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Icon(icon, size: 15, color: color),
+          const SizedBox(width: 8),
+          Expanded(
+            child: SelectableText(
+              text,
+              style: TextStyle(
+                fontSize: 12.5,
+                height: 1.4,
+                color: T3Colors.ink(context),
+              ),
+            ),
+          ),
+          if (trailing != null) ...[
+            const SizedBox(width: 8),
+            trailing,
+          ],
+        ],
       ),
     );
   }
@@ -1403,7 +2001,7 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
               ),
               const Spacer(),
               InkWell(
-                onTap: () => setState(() => _doctorOutput = ''),
+                onTap: _ctrl.clearDoctorOutput,
                 child: Icon(
                   CupertinoIcons.xmark,
                   size: 13,
@@ -1417,7 +2015,7 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
             constraints: const BoxConstraints(maxHeight: 150),
             child: SingleChildScrollView(
               child: SelectableText(
-                _doctorOutput,
+                _ctrl.doctorOutput,
                 style: TextStyle(
                   fontFamily: T3Colors.monoFontFamily,
                   fontFamilyFallback: T3Colors.monoFontFallback,

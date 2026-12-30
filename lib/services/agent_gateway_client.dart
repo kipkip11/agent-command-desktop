@@ -2183,6 +2183,42 @@ class AgentGatewayClient {
     );
   }
 
+  Future<Map<String, dynamic>> fetchFreefallConfig() async {
+    return _getJson('/v1/studio/freefall/config');
+  }
+
+  Future<Map<String, dynamic>> saveFreefallConfig(
+    Map<String, dynamic> payload,
+  ) async {
+    return _putJson('/v1/studio/freefall/config', body: payload);
+  }
+
+  Future<Map<String, dynamic>> fetchFreefallModels({
+    String baseUrl = '',
+    String hqProviderId = '',
+    String apiKey = '',
+  }) async {
+    return _postJson(
+      '/v1/studio/freefall/models',
+      body: {
+        if (baseUrl.trim().isNotEmpty) 'base_url': baseUrl.trim(),
+        if (hqProviderId.trim().isNotEmpty) 'hq_provider_id': hqProviderId.trim(),
+        if (apiKey.trim().isNotEmpty) 'api_key': apiKey.trim(),
+      },
+      timeout: const Duration(seconds: 20),
+    );
+  }
+
+  Future<Map<String, dynamic>> testFreefallProvider(
+    Map<String, dynamic> payload,
+  ) async {
+    return _postJson(
+      '/v1/studio/freefall/test-provider',
+      body: payload,
+      timeout: const Duration(seconds: 50),
+    );
+  }
+
   void dispose() {
     _http.close();
   }

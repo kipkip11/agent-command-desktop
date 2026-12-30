@@ -11,6 +11,7 @@ import '../core/desktop_preferences.dart';
 import '../models/agent_models.dart';
 import '../services/agent_state.dart';
 import '../services/desktop_update_service.dart';
+import '../services/freefall_controller.dart';
 import '../widgets/account_auth_sheet.dart';
 import '../widgets/antigravity_accounts_sheet.dart';
 import '../widgets/desktop_command_palette.dart';
@@ -99,6 +100,7 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
   final Set<AgentEngineId> _collapsedEngines = <AgentEngineId>{};
   final Set<AgentEngineId> _expandedEngineHistory = <AgentEngineId>{};
   late final DesktopUpdateService _updateService;
+  late final FreefallController _freefallController;
 
   StreamSubscription<DesktopNotice>? _noticeSub;
   DesktopNotice? _activeNotice;
@@ -115,6 +117,7 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
     WidgetsBinding.instance.addObserver(this);
     _noticeSub = DesktopNotificationService.instance.notices.listen(_onNotice);
     _updateService = DesktopUpdateService(widget.state)..start();
+    _freefallController = FreefallController(state: widget.state);
   }
 
   @override
@@ -130,6 +133,7 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
     _noticeSub?.cancel();
     _noticeTimer?.cancel();
     _updateService.dispose();
+    _freefallController.dispose();
     _searchCtrl.dispose();
     _searchFocus.dispose();
     super.dispose();
@@ -426,7 +430,11 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
             ),
             PlatformMenuItem(
               label: 'Freefall · Điều khiển màn hình…',
-              onSelected: () => showFreefallControlSheet(context, state: st),
+              onSelected: () => showFreefallControlSheet(
+                context,
+                state: st,
+                controller: _freefallController,
+              ),
             ),
             PlatformMenuItem(
               label: 'Hội thoại giọng nói với AI…',
@@ -920,6 +928,7 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                                   ),
                                 _DesktopNavSection.threads => ThreadScreen(
                                     state: st,
+                                    freefallController: _freefallController,
                                     embeddedInTab: true,
                                     sendOnEnter: prefs.sendOnEnter,
                                     inspectorOpen: canShowInspector,
@@ -1028,6 +1037,18 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                               ),
                             ),
                           ),
+                        Positioned(
+                          right: 18,
+                          bottom: _updateService.showBanner ? 84 : 18,
+                          child: FreefallFloatingHud(
+                            controller: _freefallController,
+                            onOpenSheet: () => showFreefallControlSheet(
+                              context,
+                              state: st,
+                              controller: _freefallController,
+                            ),
+                          ),
+                        ),
                         if (_updateService.showBanner)
                           Positioned(
                             right: 18,
