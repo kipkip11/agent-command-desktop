@@ -41,12 +41,15 @@ class T3Composer extends StatefulWidget {
   State<T3Composer> createState() => _T3ComposerState();
 }
 
+enum _AiosComposerMode { auto, fast, full }
+
 class _T3ComposerState extends State<T3Composer> {
   AgentVoiceService? _ownedVoiceService;
   String _baseTextBeforeVoice = '';
   String _lastAppliedTranscript = '';
   bool _voiceSessionBound = false;
   bool _inputFocused = false;
+  _AiosComposerMode _aiosMode = _AiosComposerMode.auto;
 
   AgentVoiceService get _voice => widget.voiceService ?? _ownedVoiceService!;
 
@@ -183,7 +186,26 @@ class _T3ComposerState extends State<T3Composer> {
       _voiceSessionBound = false;
       unawaited(_voice.stop(discardLateEvents: true));
     }
+    final raw = widget.controller.text.trim();
+    if (raw.isNotEmpty && !raw.startsWith('/')) {
+      if (_aiosMode == _AiosComposerMode.fast) {
+        widget.controller.text = '/fast $raw';
+      } else if (_aiosMode == _AiosComposerMode.full) {
+        widget.controller.text = '/aios $raw';
+      }
+    }
     widget.onSend();
+  }
+
+  void _cycleAiosMode() {
+    HapticFeedback.selectionClick();
+    setState(() {
+      _aiosMode = switch (_aiosMode) {
+        _AiosComposerMode.auto => _AiosComposerMode.fast,
+        _AiosComposerMode.fast => _AiosComposerMode.full,
+        _AiosComposerMode.full => _AiosComposerMode.auto,
+      };
+    });
   }
 
   static String _formatSize(int bytes) {
@@ -563,7 +585,6 @@ class _T3ComposerState extends State<T3Composer> {
     final pillDisplayLabel =
         quotaBadge != null ? '$activeModelLabel • $quotaBadge' : activeModelLabel;
     final accent = T3Colors.accent(context);
-    final onAccent = T3Colors.onAccent(context);
     final isQueueMode = state.isRunning;
     final queueItems = state.activeQueuedPrompts;
     final attachments = state.pendingAttachments;
@@ -989,38 +1010,49 @@ class _T3ComposerState extends State<T3Composer> {
                             ? 'Nhập yêu cầu tiếp theo — sẽ tự thêm vào hàng chờ…'
                             : (attachments.isNotEmpty
                                 ? 'Thêm ghi chú hoặc nhấn Enter để gửi tệp…'
-                                : (widget.sendOnEnter
-                                    ? 'Nhắn lệnh hoặc dán ảnh (${Platform.isMacOS ? 'Cmd' : 'Ctrl'}+V)…'
-                                    : 'Nhắn lệnh hoặc dán ảnh (${Platform.isMacOS ? 'Cmd' : 'Ctrl'}+V)…'))),
+                                : 'Nhập câu hỏi của bạn… (Shift + Enter để xuống dòng)')),
                     hintStyle: TextStyle(
                       fontSize: 13.5,
                       color: T3Colors.inkMuted(context),
+                    ),
+                    prefixIcon: Padding(
+                      padding: const EdgeInsets.only(left: 4, right: 2),
+                      child: Icon(
+                        CupertinoIcons.bolt_fill,
+                        size: 14,
+                        color: accent.withValues(alpha: 0.78),
+                      ),
+                    ),
+                    prefixIconConstraints: const BoxConstraints(
+                      minWidth: 26,
+                      minHeight: 24,
                     ),
                   ),
                 ),
               ),
             ),
-            const SizedBox(height: 3),
+            const SizedBox(height: 6),
+            Divider(
+              height: 1,
+              color: T3Colors.border(context).withValues(alpha: 0.55),
+            ),
+            const SizedBox(height: 6),
             Row(
               children: [
-                // Attach image / file button (Desktop 30x30 pt control)
+                // Quick '+' attach trigger
                 SizedBox(
                   width: 30,
                   height: 30,
                   child: IconButton(
                     padding: EdgeInsets.zero,
-                    tooltip: 'Đính kèm ảnh hoặc file',
+                    tooltip: 'Đính kèm ảnh hoặc file (${Platform.isMacOS ? 'Cmd' : 'Ctrl'}+V)',
                     onPressed: state.isUploadingAttachments
                         ? null
                         : () => _showAttachPicker(context),
                     icon: Icon(
-                      attachments.isNotEmpty
-                          ? CupertinoIcons.paperclip
-                          : CupertinoIcons.plus,
-                      size: 18,
-                      color: attachments.isNotEmpty
-                          ? accent
-                          : T3Colors.inkSecondary(context),
+                      CupertinoIcons.plus,
+                      size: 17,
+                      color: T3Colors.inkSecondary(context),
                     ),
                   ),
                 ),
@@ -1046,7 +1078,7 @@ class _T3ComposerState extends State<T3Composer> {
                         child: ConstrainedBox(
                           constraints: const BoxConstraints(maxWidth: 205, minHeight: 30),
                           child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
@@ -1056,8 +1088,8 @@ class _T3ComposerState extends State<T3Composer> {
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w500,
+                                      fontSize: 12.2,
+                                      fontWeight: FontWeight.w600,
                                       fontFeatures: T3Colors.tabularDigits,
                                       color: T3Colors.ink(context),
                                     ),
@@ -1078,6 +1110,130 @@ class _T3ComposerState extends State<T3Composer> {
                   ),
                 ),
                 const SizedBox(width: 6),
+                // Explicit "Đính kèm" pill matching Studio mockup
+                Material(
+                  color: attachments.isNotEmpty
+                      ? T3Colors.activePillBg(context)
+                      : Colors.transparent,
+                  borderRadius: BorderRadius.circular(9),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: state.isUploadingAttachments
+                        ? null
+                        : () => _showAttachPicker(context),
+                    child: Container(
+                      constraints: const BoxConstraints(minHeight: 30),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 5,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            CupertinoIcons.paperclip,
+                            size: 13.5,
+                            color: attachments.isNotEmpty
+                                ? T3Colors.activePillFg(context)
+                                : T3Colors.inkSecondary(context),
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            attachments.isNotEmpty
+                                ? 'Đính kèm (${attachments.length})'
+                                : 'Đính kèm',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w500,
+                              color: attachments.isNotEmpty
+                                  ? T3Colors.activePillFg(context)
+                                  : T3Colors.inkSecondary(context),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                // Smart Intent Gate Mode Pill: AI-OS Tự động / Nhanh / Đầy đủ
+                Tooltip(
+                  message: switch (_aiosMode) {
+                    _AiosComposerMode.auto =>
+                      'AI-OS PRO Tự động: chat thường đi nhanh 0-token, việc code tự bật AI-OS PRO (bấm để đổi)',
+                    _AiosComposerMode.fast =>
+                      'Chế độ Nhanh (/fast): luôn bỏ qua AI-OS PRO để trả lời tức thì (bấm để đổi)',
+                    _AiosComposerMode.full =>
+                      'Chế độ AI-OS PRO (/aios): luôn tạo Task, kiểm soát ngân sách & QC Gate (bấm để đổi)',
+                  },
+                  child: Material(
+                    color: switch (_aiosMode) {
+                      _AiosComposerMode.auto => Colors.transparent,
+                      _AiosComposerMode.fast =>
+                        T3Colors.greenOf(context).withValues(alpha: 0.13),
+                      _AiosComposerMode.full => T3Colors.activePillBg(context),
+                    },
+                    borderRadius: BorderRadius.circular(9),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: _cycleAiosMode,
+                      child: Container(
+                        constraints: const BoxConstraints(minHeight: 30),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 5,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              switch (_aiosMode) {
+                                _AiosComposerMode.auto =>
+                                  CupertinoIcons.shield,
+                                _AiosComposerMode.fast =>
+                                  CupertinoIcons.bolt_fill,
+                                _AiosComposerMode.full =>
+                                  CupertinoIcons.shield_lefthalf_fill,
+                              },
+                              size: 13,
+                              color: switch (_aiosMode) {
+                                _AiosComposerMode.auto =>
+                                  T3Colors.inkSecondary(context),
+                                _AiosComposerMode.fast =>
+                                  T3Colors.greenOf(context),
+                                _AiosComposerMode.full =>
+                                  T3Colors.activePillFg(context),
+                              },
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              switch (_aiosMode) {
+                                _AiosComposerMode.auto => 'AI-OS Tự động',
+                                _AiosComposerMode.fast => 'Nhanh',
+                                _AiosComposerMode.full => 'AI-OS PRO',
+                              },
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: _aiosMode == _AiosComposerMode.auto
+                                    ? FontWeight.w500
+                                    : FontWeight.w600,
+                                color: switch (_aiosMode) {
+                                  _AiosComposerMode.auto =>
+                                    T3Colors.inkSecondary(context),
+                                  _AiosComposerMode.fast =>
+                                    T3Colors.greenOf(context),
+                                  _AiosComposerMode.full =>
+                                    T3Colors.activePillFg(context),
+                                },
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 4),
                 if (activeEngine == AgentEngineId.hq)
                   Padding(
                     padding: const EdgeInsets.only(right: 6),
@@ -1263,21 +1419,39 @@ class _T3ComposerState extends State<T3Composer> {
                       message: isQueueMode
                           ? 'Đưa vào hàng chờ (tự chạy khi xong yêu cầu hiện tại)'
                           : 'Gửi lệnh',
-                      child: Material(
-                        color: state.isConnected ? accent : T3Colors.amberOf(context),
-                        borderRadius: BorderRadius.circular(9),
-                        clipBehavior: Clip.antiAlias,
-                        child: InkWell(
-                          onTap: _handleSend,
-                          child: SizedBox(
-                            width: 30,
-                            height: 30,
-                            child: Icon(
-                              isQueueMode
-                                  ? CupertinoIcons.text_append
-                                  : CupertinoIcons.arrow_up,
-                              size: 15,
-                              color: state.isConnected ? onAccent : Colors.white,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: state.isConnected
+                              ? T3Colors.brandGradient(context)
+                              : null,
+                          color: state.isConnected
+                              ? null
+                              : T3Colors.amberOf(context),
+                          borderRadius: BorderRadius.circular(10),
+                          boxShadow: [
+                            BoxShadow(
+                              color: accent.withValues(alpha: 0.28),
+                              blurRadius: 10,
+                              offset: const Offset(0, 3),
+                            ),
+                          ],
+                        ),
+                        child: Material(
+                          color: Colors.transparent,
+                          borderRadius: BorderRadius.circular(10),
+                          clipBehavior: Clip.antiAlias,
+                          child: InkWell(
+                            onTap: _handleSend,
+                            child: SizedBox(
+                              width: 44,
+                              height: 32,
+                              child: Icon(
+                                isQueueMode
+                                    ? CupertinoIcons.text_append
+                                    : CupertinoIcons.paperplane_fill,
+                                size: 15,
+                                color: Colors.white,
+                              ),
                             ),
                           ),
                         ),

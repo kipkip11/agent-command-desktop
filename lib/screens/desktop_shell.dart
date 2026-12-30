@@ -633,12 +633,43 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                                     unawaited(_openGroupWorkspace()),
                               );
 
+                    final isConversationSection =
+                        _section == _DesktopNavSection.threads ||
+                            _section == _DesktopNavSection.groups;
+                    final showPrimaryRail = !prefs.focusMode;
+                    final railExpanded = constraints.maxWidth >= 1220;
+                    final showSessionPane =
+                        prefs.sidebarVisible && isConversationSection;
+
                     return Stack(
                       children: [
                         Row(
                           children: [
-                            // 1. Unified macOS Source List Sidebar (Conversations + Studio)
-                            if (prefs.sidebarVisible) ...[
+                            // 1. Primary Studio Navigation Rail (Expanded >= 1220px, Compact < 1220px)
+                            if (showPrimaryRail) ...[
+                              SizedBox(
+                                width: railExpanded
+                                    ? T3Colors.railWidthExpanded
+                                    : T3Colors.railWidthCompact,
+                                child: _buildPrimaryNavRail(
+                                  context,
+                                  st: st,
+                                  prefs: prefs,
+                                  accent: accent,
+                                  expanded: railExpanded,
+                                  pendingApprovalsCount: pendingApprovalsCount,
+                                  runningGroupsCount: runningGroupsCount,
+                                ),
+                              ),
+                              VerticalDivider(
+                                width: 1,
+                                thickness: 0.75,
+                                color: T3Colors.border(context),
+                              ),
+                            ],
+
+                            // 2. Middle Conversation List Pane (Threads & Groups)
+                            if (showSessionPane) ...[
                               SizedBox(
                                 width: prefs.sidebarWidth,
                                 child: _buildUnifiedSidebar(
@@ -1034,6 +1065,414 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
     );
   }
 
+  Widget _buildPrimaryNavRail(
+    BuildContext context, {
+    required AgentState st,
+    required DesktopPreferences prefs,
+    required Color accent,
+    required bool expanded,
+    required int pendingApprovalsCount,
+    required int runningGroupsCount,
+  }) {
+    final isMac = Platform.isMacOS;
+    final topPad = isMac ? 36.0 : 14.0;
+    final isStudioVaultActive = _section == _DesktopNavSection.studio ||
+        _section == _DesktopNavSection.links ||
+        _section == _DesktopNavSection.agents;
+    final isAutomationActive = _section == _DesktopNavSection.flow ||
+        _section == _DesktopNavSection.schedules;
+
+    Widget buildRailItem({
+      required IconData icon,
+      required IconData activeIcon,
+      required String label,
+      required bool selected,
+      required VoidCallback onTap,
+      int badgeCount = 0,
+    }) {
+      return _StudioRailItem(
+        icon: selected ? activeIcon : icon,
+        label: label,
+        selected: selected,
+        expanded: expanded,
+        badgeCount: badgeCount,
+        onTap: onTap,
+      );
+    }
+
+    final hostName = st.activeHost?.name ?? 'Chưa kết nối';
+    final userName =
+        st.isUserLoggedIn ? st.currentUser!.displayName : 'Tài khoản Studio';
+    final userSub = st.isUserLoggedIn
+        ? '@${st.currentUser!.username}'
+        : (st.isConnected ? 'Đã kết nối' : 'Chưa đăng nhập');
+
+    return Container(
+      color: T3Colors.rail(context),
+      child: Column(
+        crossAxisAlignment:
+            expanded ? CrossAxisAlignment.stretch : CrossAxisAlignment.center,
+        children: [
+          // Brand Header
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              expanded ? 14 : 0,
+              topPad,
+              expanded ? 12 : 0,
+              14,
+            ),
+            child: Row(
+              mainAxisAlignment:
+                  expanded ? MainAxisAlignment.start : MainAxisAlignment.center,
+              children: [
+                Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    gradient: T3Colors.brandGradient(context),
+                    borderRadius: BorderRadius.circular(10),
+                    boxShadow: [
+                      BoxShadow(
+                        color: accent.withValues(alpha: 0.28),
+                        blurRadius: 10,
+                        offset: const Offset(0, 3),
+                      ),
+                    ],
+                  ),
+                  alignment: Alignment.center,
+                  child: const Text(
+                    'HQ',
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.4,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+                if (expanded) ...[
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'HQ AI Studio',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: -0.2,
+                            color: T3Colors.ink(context),
+                          ),
+                        ),
+                        Text(
+                          'Trợ lý AI đa máy',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            color: T3Colors.inkMuted(context),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+
+          // Primary Navigation Sections
+          Expanded(
+            child: ListView(
+              padding: EdgeInsets.symmetric(horizontal: expanded ? 10 : 8),
+              children: [
+                buildRailItem(
+                  icon: CupertinoIcons.chat_bubble_2,
+                  activeIcon: CupertinoIcons.chat_bubble_2_fill,
+                  label: 'Trò chuyện',
+                  selected: _section == _DesktopNavSection.threads,
+                  badgeCount: pendingApprovalsCount,
+                  onTap: () {
+                    setState(() => _section = _DesktopNavSection.threads);
+                    if (!prefs.sidebarVisible) {
+                      unawaited(prefs.setSidebarVisible(true));
+                    }
+                  },
+                ),
+                const SizedBox(height: 3),
+                buildRailItem(
+                  icon: CupertinoIcons.person_3,
+                  activeIcon: CupertinoIcons.person_3_fill,
+                  label: 'Nhóm AI',
+                  selected: _section == _DesktopNavSection.groups,
+                  badgeCount: runningGroupsCount,
+                  onTap: () => unawaited(_openGroupWorkspace()),
+                ),
+                const SizedBox(height: 3),
+                buildRailItem(
+                  icon: CupertinoIcons.shield,
+                  activeIcon: CupertinoIcons.shield_lefthalf_fill,
+                  label: 'AI-OS PRO',
+                  selected: _section == _DesktopNavSection.aios,
+                  onTap: () =>
+                      setState(() => _section = _DesktopNavSection.aios),
+                ),
+                const SizedBox(height: 3),
+                buildRailItem(
+                  icon: CupertinoIcons.layers_alt,
+                  activeIcon: CupertinoIcons.layers_alt_fill,
+                  label: 'Kho Studio',
+                  selected: isStudioVaultActive,
+                  onTap: () =>
+                      setState(() => _section = _DesktopNavSection.studio),
+                ),
+                const SizedBox(height: 3),
+                buildRailItem(
+                  icon: CupertinoIcons.arrow_branch,
+                  activeIcon: CupertinoIcons.graph_circle_fill,
+                  label: 'Tự động hóa',
+                  selected: isAutomationActive,
+                  onTap: () =>
+                      setState(() => _section = _DesktopNavSection.flow),
+                ),
+                const SizedBox(height: 3),
+                buildRailItem(
+                  icon: CupertinoIcons.gear,
+                  activeIcon: CupertinoIcons.gear_solid,
+                  label: 'Cài đặt',
+                  selected: _section == _DesktopNavSection.settings,
+                  onTap: () {
+                    setState(() => _section = _DesktopNavSection.settings);
+                    unawaited(st.refreshFleetOverview(silent: true));
+                  },
+                ),
+              ],
+            ),
+          ),
+
+          // Compact Functional Footer: Gateway Host + Profile + Theme Toggle
+          Divider(height: 1, color: T3Colors.border(context)),
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              expanded ? 10 : 8,
+              8,
+              expanded ? 10 : 8,
+              10,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Tooltip(
+                  message: 'Máy chủ: $hostName (${st.isConnected ? 'Trực tuyến' : 'Ngoại tuyến'})',
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(10),
+                    onTap: () => showMachinePickerSheet(
+                      context,
+                      state: st,
+                      accent: accent,
+                      onOpenGroupWorkspace: () =>
+                          unawaited(_openGroupWorkspace()),
+                      onOpenSettings: () => setState(
+                        () => _section = _DesktopNavSection.settings,
+                      ),
+                    ),
+                    child: Container(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: expanded ? 9 : 0,
+                        vertical: 7,
+                      ),
+                      decoration: BoxDecoration(
+                        color: T3Colors.surface(context),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: T3Colors.border(context),
+                          width: 0.75,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: expanded
+                            ? MainAxisAlignment.start
+                            : MainAxisAlignment.center,
+                        children: [
+                          Container(
+                            width: 8,
+                            height: 8,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: st.isConnected
+                                  ? T3Colors.greenOf(context)
+                                  : T3Colors.amberOf(context),
+                            ),
+                          ),
+                          if (expanded) ...[
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                hostName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: T3Colors.ink(context),
+                                ),
+                              ),
+                            ),
+                            Icon(
+                              CupertinoIcons.chevron_up_chevron_down,
+                              size: 11,
+                              color: T3Colors.inkMuted(context),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Row(
+                  mainAxisAlignment: expanded
+                      ? MainAxisAlignment.start
+                      : MainAxisAlignment.center,
+                  children: [
+                    Expanded(
+                      flex: expanded ? 1 : 0,
+                      child: Tooltip(
+                        message: st.isUserLoggedIn
+                            ? '${st.currentUser!.displayName} (@${st.currentUser!.username})'
+                            : 'Đăng nhập / Đồng bộ tài khoản',
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(10),
+                          onTap: () =>
+                              showAccountAuthSheet(context, state: st),
+                          child: Padding(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: expanded ? 4 : 2,
+                              vertical: 4,
+                            ),
+                            child: Row(
+                              mainAxisSize:
+                                  expanded ? MainAxisSize.max : MainAxisSize.min,
+                              children: [
+                                Container(
+                                  width: 28,
+                                  height: 28,
+                                  decoration: BoxDecoration(
+                                    color: T3Colors.activePillBg(context),
+                                    shape: BoxShape.circle,
+                                  ),
+                                  alignment: Alignment.center,
+                                  child: Icon(
+                                    st.isUserLoggedIn
+                                        ? CupertinoIcons.person_fill
+                                        : CupertinoIcons.person,
+                                    size: 14,
+                                    color: T3Colors.activePillFg(context),
+                                  ),
+                                ),
+                                if (expanded) ...[
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(
+                                          userName,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w600,
+                                            color: T3Colors.ink(context),
+                                          ),
+                                        ),
+                                        Text(
+                                          userSub,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 10.5,
+                                            color: T3Colors.inkMuted(context),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (expanded)
+                      IconButton(
+                        tooltip: T3Colors.isDark(context)
+                            ? 'Chuyển sang giao diện Sáng'
+                            : 'Chuyển sang giao diện Tối',
+                        visualDensity: VisualDensity.compact,
+                        constraints: const BoxConstraints(
+                          minWidth: 28,
+                          minHeight: 28,
+                        ),
+                        padding: EdgeInsets.zero,
+                        onPressed: () {
+                          final next = T3Colors.isDark(context)
+                              ? ThemeMode.light
+                              : ThemeMode.dark;
+                          unawaited(prefs.setThemeMode(next));
+                        },
+                        icon: Icon(
+                          T3Colors.isDark(context)
+                              ? CupertinoIcons.sun_max
+                              : CupertinoIcons.moon,
+                          size: 14.5,
+                          color: T3Colors.inkSecondary(context),
+                        ),
+                      ),
+                  ],
+                ),
+                if (!expanded) ...[
+                  const SizedBox(height: 2),
+                  IconButton(
+                    tooltip: T3Colors.isDark(context)
+                        ? 'Chuyển sang giao diện Sáng'
+                        : 'Chuyển sang giao diện Tối',
+                    visualDensity: VisualDensity.compact,
+                    constraints: const BoxConstraints(
+                      minWidth: 28,
+                      minHeight: 28,
+                    ),
+                    padding: EdgeInsets.zero,
+                    onPressed: () {
+                      final next = T3Colors.isDark(context)
+                          ? ThemeMode.light
+                          : ThemeMode.dark;
+                      unawaited(prefs.setThemeMode(next));
+                    },
+                    icon: Icon(
+                      T3Colors.isDark(context)
+                          ? CupertinoIcons.sun_max
+                          : CupertinoIcons.moon,
+                      size: 14.5,
+                      color: T3Colors.inkSecondary(context),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildUnifiedSidebar(
     BuildContext context, {
     required AgentState st,
@@ -1048,7 +1487,7 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
   }) {
     final isMac = Platform.isMacOS;
     final mod = isMac ? '⌘' : 'Ctrl+';
-    final topPad = isMac ? 34.0 : 12.0;
+    final topPad = isMac ? 14.0 : 12.0;
     final q = _query.trim().toLowerCase();
     final filteredRooms = st.groupRooms.where((r) {
       if (q.isEmpty) return true;
@@ -1063,33 +1502,97 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
         (showGroups && filteredRooms.isNotEmpty) ||
         (showThreads && flatItems.isNotEmpty);
 
-    final isStudioVaultActive = _section == _DesktopNavSection.studio ||
-        _section == _DesktopNavSection.links ||
-        _section == _DesktopNavSection.agents;
-    final isAutomationActive = _section == _DesktopNavSection.flow ||
-        _section == _DesktopNavSection.schedules;
-
     return Container(
       color: T3Colors.sidebar(context),
       child: Column(
         children: [
-          // 1. Top Row: Machine Switcher + "+ Mới" menu + Collapse Sidebar
+          // 1. Top Search Row + "+ Mới" + Collapse
           Padding(
             padding: EdgeInsets.fromLTRB(12, topPad, 8, 8),
             child: Row(
               children: [
                 Expanded(
-                  child: MachineSwitcherPill(
-                    state: st,
-                    accent: accent,
-                    onTap: () => showMachinePickerSheet(
-                      context,
-                      state: st,
-                      accent: accent,
-                      onOpenGroupWorkspace: () =>
-                          unawaited(_openGroupWorkspace()),
-                      onOpenSettings: () =>
-                          setState(() => _section = _DesktopNavSection.settings),
+                  child: TextField(
+                    controller: _searchCtrl,
+                    focusNode: _searchFocus,
+                    onChanged: (v) => setState(() => _query = v),
+                    style: TextStyle(fontSize: 13, color: T3Colors.ink(context)),
+                    decoration: InputDecoration(
+                      isDense: true,
+                      filled: true,
+                      fillColor: T3Colors.surface(context),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 8,
+                      ),
+                      hintText: 'Tìm kiếm cuộc hội thoại…',
+                      hintStyle: TextStyle(
+                        fontSize: 12.5,
+                        color: T3Colors.inkMuted(context),
+                      ),
+                      prefixIcon: Icon(
+                        CupertinoIcons.search,
+                        size: 14,
+                        color: T3Colors.inkMuted(context),
+                      ),
+                      prefixIconConstraints: const BoxConstraints(minWidth: 30),
+                      suffixIcon: _query.isNotEmpty
+                          ? IconButton(
+                              tooltip: 'Xóa bộ lọc',
+                              icon: Icon(
+                                CupertinoIcons.clear_circled_solid,
+                                size: 14,
+                                color: T3Colors.inkMuted(context),
+                              ),
+                              onPressed: () {
+                                _searchCtrl.clear();
+                                setState(() => _query = '');
+                              },
+                            )
+                          : Padding(
+                              padding: const EdgeInsets.only(right: 6),
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(6),
+                                onTap: _openCommandPalette,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 2.5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: T3Colors.elevated(context),
+                                    borderRadius: BorderRadius.circular(6),
+                                    border: Border.all(
+                                      color: T3Colors.border(context),
+                                      width: 0.75,
+                                    ),
+                                  ),
+                                  child: Text(
+                                    '${mod}K',
+                                    style: TextStyle(
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: T3Colors.inkSecondary(context),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                      suffixIconConstraints: const BoxConstraints(minHeight: 24),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: BorderSide(
+                          color: T3Colors.border(context),
+                          width: 0.75,
+                        ),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: BorderSide(
+                          color: accent.withValues(alpha: 0.65),
+                          width: 1,
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -1129,19 +1632,19 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                     width: 32,
                     height: 32,
                     decoration: BoxDecoration(
-                      color: accent,
-                      borderRadius: BorderRadius.circular(9),
+                      gradient: T3Colors.brandGradient(context),
+                      borderRadius: BorderRadius.circular(10),
                     ),
-                    child: Icon(
+                    child: const Icon(
                       CupertinoIcons.plus,
                       size: 16,
-                      color: T3Colors.onAccent(context),
+                      color: Colors.white,
                     ),
                   ),
                 ),
                 const SizedBox(width: 2),
                 IconButton(
-                  tooltip: 'Ẩn thanh bên (${mod}B)',
+                  tooltip: 'Ẩn danh sách phiên (${mod}B)',
                   visualDensity: VisualDensity.compact,
                   constraints:
                       const BoxConstraints(minWidth: 28, minHeight: 28),
@@ -1157,126 +1660,57 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
             ),
           ),
 
-          // 2. Search Input + Command Palette trigger
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-            child: TextField(
-              controller: _searchCtrl,
-              focusNode: _searchFocus,
-              onChanged: (v) => setState(() => _query = v),
-              style: TextStyle(fontSize: 13, color: T3Colors.ink(context)),
-              decoration: InputDecoration(
-                isDense: true,
-                filled: true,
-                fillColor: T3Colors.elevated(context),
-                contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 7.5),
-                hintText: 'Tìm phiên, nhóm…',
-                hintStyle: TextStyle(
-                  fontSize: 12.5,
-                  color: T3Colors.inkMuted(context),
-                ),
-                prefixIcon: Icon(
-                  CupertinoIcons.search,
-                  size: 14,
-                  color: T3Colors.inkMuted(context),
-                ),
-                prefixIconConstraints: const BoxConstraints(minWidth: 30),
-                suffixIcon: _query.isNotEmpty
-                    ? IconButton(
-                        tooltip: 'Xóa bộ lọc',
-                        icon: Icon(
-                          CupertinoIcons.clear_circled_solid,
-                          size: 14,
-                          color: T3Colors.inkMuted(context),
-                        ),
-                        onPressed: () {
-                          _searchCtrl.clear();
-                          setState(() => _query = '');
-                        },
-                      )
-                    : Padding(
-                        padding: const EdgeInsets.only(right: 6),
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(6),
-                          onTap: _openCommandPalette,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 2.5,
-                            ),
-                            decoration: BoxDecoration(
-                              color: T3Colors.surface(context),
-                              borderRadius: BorderRadius.circular(6),
-                              border: Border.all(
-                                color: T3Colors.border(context),
-                                width: 0.75,
-                              ),
-                            ),
-                            child: Text(
-                              '${mod}K',
-                              style: TextStyle(
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w600,
-                                color: T3Colors.inkSecondary(context),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                suffixIconConstraints: const BoxConstraints(minHeight: 24),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(9),
-                  borderSide: BorderSide.none,
-                ),
-              ),
-            ),
-          ),
-
-          // 3. Segmented Conversation Filter + Overflow Options (Engine / Project / Sync)
+          // 2. 1-Click Engine Filter Pills Row (Tất cả · HQ · AGV · Hermes · Harness) + Options
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 0, 8, 8),
             child: Row(
               children: [
                 Expanded(
-                  child: Container(
-                    padding: const EdgeInsets.all(2),
-                    decoration: BoxDecoration(
-                      color: T3Colors.elevated(context),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
                     child: Row(
                       children: [
-                        _ConversationSegment(
-                          label: 'Tất cả',
-                          selected: _convFilter == _ConversationFilter.all,
-                          badgeCount: pendingApprovalsCount,
-                          onTap: () => setState(
-                            () => _convFilter = _ConversationFilter.all,
-                          ),
+                        _QuickFilterPill(
+                          label: 'Tất cả (${st.sessions.length})',
+                          selected: activeEngine == null &&
+                              _convFilter != _ConversationFilter.groups,
+                          onTap: () {
+                            st.setThreadEngineFilter(null);
+                            setState(
+                              () => _convFilter = _ConversationFilter.all,
+                            );
+                          },
                         ),
-                        _ConversationSegment(
-                          label: '1-1',
-                          selected: _convFilter == _ConversationFilter.threads,
-                          onTap: () => setState(
-                            () => _convFilter = _ConversationFilter.threads,
+                        const SizedBox(width: 5),
+                        for (final engId in AgentEngineId.values) ...[
+                          _QuickFilterPill(
+                            label: switch (engId) {
+                              AgentEngineId.hq => 'HQ',
+                              AgentEngineId.antigravity => 'AGV',
+                              AgentEngineId.hermes => 'Hermes',
+                              AgentEngineId.harness => 'DSH',
+                            },
+                            dotColor: T3Colors.engineBadgeColor(context, engId),
+                            selected: activeEngine == engId &&
+                                _convFilter != _ConversationFilter.groups,
+                            onTap: () {
+                              st.setThreadEngineFilter(
+                                activeEngine == engId ? null : engId,
+                              );
+                              setState(
+                                () => _convFilter = _ConversationFilter.threads,
+                              );
+                            },
                           ),
-                        ),
-                        _ConversationSegment(
-                          label: 'Nhóm',
-                          selected: _convFilter == _ConversationFilter.groups,
-                          badgeCount: runningGroupsCount,
-                          onTap: () => setState(
-                            () => _convFilter = _ConversationFilter.groups,
-                          ),
-                        ),
+                          const SizedBox(width: 5),
+                        ],
                       ],
                     ),
                   ),
                 ),
-                const SizedBox(width: 4),
+                const SizedBox(width: 2),
                 PopupMenuButton<String>(
-                  tooltip: 'Tùy chọn hiển thị & Lọc Engine',
+                  tooltip: 'Tùy chọn hiển thị & Lọc nâng cao',
                   padding: EdgeInsets.zero,
                   color: T3Colors.surface(context),
                   elevation: 6,
@@ -1288,7 +1722,13 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                     ),
                   ),
                   onSelected: (val) {
-                    if (val == 'group_agent') {
+                    if (val == 'filter_all') {
+                      setState(() => _convFilter = _ConversationFilter.all);
+                    } else if (val == 'filter_threads') {
+                      setState(() => _convFilter = _ConversationFilter.threads);
+                    } else if (val == 'filter_groups') {
+                      setState(() => _convFilter = _ConversationFilter.groups);
+                    } else if (val == 'group_agent') {
                       setState(() => _groupByProject = false);
                     } else if (val == 'group_project') {
                       setState(() => _groupByProject = true);
@@ -1303,17 +1743,80 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                       });
                     } else if (val == 'sync') {
                       unawaited(st.syncAllEngines());
-                    } else if (val == 'engine_all') {
-                      st.setThreadEngineFilter(null);
-                    } else if (val.startsWith('engine_')) {
-                      final name = val.substring('engine_'.length);
-                      final eng = AgentEngineId.values
-                          .where((e) => e.name == name)
-                          .firstOrNull;
-                      if (eng != null) st.setThreadEngineFilter(eng);
                     }
                   },
                   itemBuilder: (_) => [
+                    PopupMenuItem<String>(
+                      enabled: false,
+                      height: 24,
+                      child: Text(
+                        'CHẾ ĐỘ LỌC',
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.6,
+                          color: T3Colors.inkMuted(context),
+                        ),
+                      ),
+                    ),
+                    PopupMenuItem<String>(
+                      value: 'filter_all',
+                      height: 32,
+                      child: Row(
+                        children: [
+                          Icon(
+                            _convFilter == _ConversationFilter.all
+                                ? CupertinoIcons.checkmark_alt
+                                : CupertinoIcons.layers,
+                            size: 14,
+                            color: _convFilter == _ConversationFilter.all
+                                ? accent
+                                : T3Colors.inkSecondary(context),
+                          ),
+                          const SizedBox(width: 8),
+                          const Text('Tất cả (1-1 & Nhóm)', style: TextStyle(fontSize: 12.5)),
+                        ],
+                      ),
+                    ),
+                    PopupMenuItem<String>(
+                      value: 'filter_threads',
+                      height: 32,
+                      child: Row(
+                        children: [
+                          Icon(
+                            _convFilter == _ConversationFilter.threads
+                                ? CupertinoIcons.checkmark_alt
+                                : CupertinoIcons.chat_bubble_2,
+                            size: 14,
+                            color: _convFilter == _ConversationFilter.threads
+                                ? accent
+                                : T3Colors.inkSecondary(context),
+                          ),
+                          const SizedBox(width: 8),
+                          const Text('Chỉ phiên 1-1', style: TextStyle(fontSize: 12.5)),
+                        ],
+                      ),
+                    ),
+                    PopupMenuItem<String>(
+                      value: 'filter_groups',
+                      height: 32,
+                      child: Row(
+                        children: [
+                          Icon(
+                            _convFilter == _ConversationFilter.groups
+                                ? CupertinoIcons.checkmark_alt
+                                : CupertinoIcons.person_3,
+                            size: 14,
+                            color: _convFilter == _ConversationFilter.groups
+                                ? accent
+                                : T3Colors.inkSecondary(context),
+                          ),
+                          const SizedBox(width: 8),
+                          const Text('Chỉ Nhóm AI', style: TextStyle(fontSize: 12.5)),
+                        ],
+                      ),
+                    ),
+                    const PopupMenuDivider(height: 8),
                     PopupMenuItem<String>(
                       enabled: false,
                       height: 24,
@@ -1329,7 +1832,7 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                     ),
                     PopupMenuItem<String>(
                       value: 'group_agent',
-                      height: 34,
+                      height: 32,
                       child: Row(
                         children: [
                           Icon(
@@ -1342,18 +1845,13 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                                 : T3Colors.inkSecondary(context),
                           ),
                           const SizedBox(width: 8),
-                          const Expanded(
-                            child: Text(
-                              'Theo 4 Agent',
-                              style: TextStyle(fontSize: 12.5),
-                            ),
-                          ),
+                          const Text('Theo 4 Agent', style: TextStyle(fontSize: 12.5)),
                         ],
                       ),
                     ),
                     PopupMenuItem<String>(
                       value: 'group_project',
-                      height: 34,
+                      height: 32,
                       child: Row(
                         children: [
                           Icon(
@@ -1366,19 +1864,14 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                                 : T3Colors.inkSecondary(context),
                           ),
                           const SizedBox(width: 8),
-                          const Expanded(
-                            child: Text(
-                              'Theo Dự án',
-                              style: TextStyle(fontSize: 12.5),
-                            ),
-                          ),
+                          const Text('Theo Dự án', style: TextStyle(fontSize: 12.5)),
                         ],
                       ),
                     ),
                     if (!_groupByProject)
                       PopupMenuItem<String>(
                         value: 'toggle_collapse_all',
-                        height: 34,
+                        height: 32,
                         child: Row(
                           children: [
                             Icon(
@@ -1390,21 +1883,19 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                               color: T3Colors.inkSecondary(context),
                             ),
                             const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                _collapsedEngines.length ==
-                                        AgentEngineId.values.length
-                                    ? 'Mở rộng tất cả Agent'
-                                    : 'Thu gọn tất cả Agent',
-                                style: const TextStyle(fontSize: 12.5),
-                              ),
+                            Text(
+                              _collapsedEngines.length ==
+                                      AgentEngineId.values.length
+                                  ? 'Mở rộng tất cả Agent'
+                                  : 'Thu gọn tất cả Agent',
+                              style: const TextStyle(fontSize: 12.5),
                             ),
                           ],
                         ),
                       ),
                     PopupMenuItem<String>(
                       value: 'sync',
-                      height: 34,
+                      height: 32,
                       child: Row(
                         children: [
                           Icon(
@@ -1413,146 +1904,33 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                             color: T3Colors.inkSecondary(context),
                           ),
                           const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              'Đồng bộ tất cả (${mod}R)',
-                              style: const TextStyle(fontSize: 12.5),
-                            ),
+                          Text(
+                            'Đồng bộ tất cả (${mod}R)',
+                            style: const TextStyle(fontSize: 12.5),
                           ),
                         ],
                       ),
                     ),
-                    const PopupMenuDivider(height: 8),
-                    PopupMenuItem<String>(
-                      enabled: false,
-                      height: 24,
-                      child: Text(
-                        'LỌC THEO AGENT',
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0.6,
-                          color: T3Colors.inkMuted(context),
-                        ),
-                      ),
-                    ),
-                    PopupMenuItem<String>(
-                      value: 'engine_all',
-                      height: 34,
-                      child: Row(
-                        children: [
-                          Icon(
-                            activeEngine == null
-                                ? CupertinoIcons.checkmark_alt
-                                : CupertinoIcons.layers,
-                            size: 14,
-                            color: activeEngine == null
-                                ? accent
-                                : T3Colors.inkSecondary(context),
-                          ),
-                          const SizedBox(width: 8),
-                          const Expanded(
-                            child: Text(
-                              'Tất cả Agent',
-                              style: TextStyle(fontSize: 12.5),
-                            ),
-                          ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 1.5,
-                            ),
-                            decoration: BoxDecoration(
-                              color: T3Colors.elevated(context),
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: Text(
-                              '${st.sessions.length}',
-                              style: TextStyle(
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w600,
-                                fontFeatures: T3Colors.tabularDigits,
-                                color: T3Colors.inkSecondary(context),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    for (final engId in AgentEngineId.values)
-                      PopupMenuItem<String>(
-                        value: 'engine_${engId.name}',
-                        height: 34,
-                        child: Row(
-                          children: [
-                            Container(
-                              width: 8,
-                              height: 8,
-                              margin: const EdgeInsets.symmetric(horizontal: 3),
-                              decoration: BoxDecoration(
-                                color: T3Colors.engineBadgeColor(
-                                  context,
-                                  engId,
-                                ),
-                                shape: BoxShape.circle,
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                engId.displayName,
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: activeEngine == engId
-                                      ? FontWeight.w600
-                                      : FontWeight.w400,
-                                  color: activeEngine == engId
-                                      ? accent
-                                      : T3Colors.ink(context),
-                                ),
-                              ),
-                            ),
-                            if (activeEngine == engId) ...[
-                              Icon(
-                                CupertinoIcons.checkmark_alt,
-                                size: 13,
-                                color: accent,
-                              ),
-                              const SizedBox(width: 6),
-                            ],
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 1.5,
-                              ),
-                              decoration: BoxDecoration(
-                                color: T3Colors.elevated(context),
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                              child: Text(
-                                '${st.sessionsFor(engId).length}',
-                                style: TextStyle(
-                                  fontSize: 10.5,
-                                  fontWeight: FontWeight.w600,
-                                  fontFeatures: T3Colors.tabularDigits,
-                                  color: T3Colors.inkSecondary(context),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
                   ],
-                  child: SizedBox(
+                  child: Container(
                     width: 28,
                     height: 28,
+                    decoration: BoxDecoration(
+                      color: (_groupByProject ||
+                              _convFilter == _ConversationFilter.groups)
+                          ? T3Colors.activePillBg(context)
+                          : T3Colors.elevated(context),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    alignment: Alignment.center,
                     child: Icon(
                       st.isRefreshing
                           ? CupertinoIcons.arrow_2_circlepath
-                          : CupertinoIcons.ellipsis_circle,
-                      size: 15,
-                      color: activeEngine != null || _groupByProject
-                          ? accent
+                          : CupertinoIcons.ellipsis,
+                      size: 14,
+                      color: (_groupByProject ||
+                              _convFilter == _ConversationFilter.groups)
+                          ? T3Colors.activePillFg(context)
                           : T3Colors.inkSecondary(context),
                     ),
                   ),
@@ -1560,42 +1938,7 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
               ],
             ),
           ),
-
-          // 3b. 1-Tap 4-Agent Filter Strip (all 5 chips fit cleanly without horizontal scroll)
-          if (showThreads)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-              child: Row(
-                children: [
-                  _EngineFilterChip(
-                    label: 'Tất cả',
-                    count: st.sessions.length,
-                    selected: activeEngine == null,
-                    dotColor: null,
-                    onTap: () => st.setThreadEngineFilter(null),
-                  ),
-                  const SizedBox(width: 4),
-                  for (final engId in AgentEngineId.values) ...[
-                    _EngineFilterChip(
-                      label: switch (engId) {
-                        AgentEngineId.hq => 'HQ',
-                        AgentEngineId.antigravity => 'AGY',
-                        AgentEngineId.hermes => 'Hermes',
-                        AgentEngineId.harness => 'Harness',
-                      },
-                      count: st.sessionsFor(engId).length,
-                      selected: activeEngine == engId,
-                      dotColor: T3Colors.engineBadgeColor(context, engId),
-                      onTap: () => st.setThreadEngineFilter(
-                        activeEngine == engId ? null : engId,
-                      ),
-                    ),
-                    if (engId != AgentEngineId.values.last)
-                      const SizedBox(width: 4),
-                  ],
-                ],
-              ),
-            ),
+          Divider(height: 1, color: T3Colors.border(context)),
 
           if (!st.isConnected)
             Padding(
@@ -2067,103 +2410,6 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                   ),
           ),
 
-          // 5. Pinned Studio Navigation (3 clean macOS Source List items + User & Theme)
-          Divider(height: 1, color: T3Colors.border(context)),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _SidebarNavRow(
-                  icon: isStudioVaultActive
-                      ? CupertinoIcons.layers_alt_fill
-                      : CupertinoIcons.layers_alt,
-                  label: 'Kho & Kết nối',
-                  selected: isStudioVaultActive,
-                  onTap: () =>
-                      setState(() => _section = _DesktopNavSection.studio),
-                ),
-                _SidebarNavRow(
-                  icon: isAutomationActive
-                      ? CupertinoIcons.graph_circle_fill
-                      : CupertinoIcons.arrow_branch,
-                  label: 'Tự động hóa',
-                  selected: isAutomationActive,
-                  onTap: () =>
-                      setState(() => _section = _DesktopNavSection.flow),
-                ),
-                _SidebarNavRow(
-                  icon: _section == _DesktopNavSection.aios
-                      ? CupertinoIcons.shield_lefthalf_fill
-                      : CupertinoIcons.shield,
-                  label: 'AI-OS PRO',
-                  selected: _section == _DesktopNavSection.aios,
-                  onTap: () =>
-                      setState(() => _section = _DesktopNavSection.aios),
-                ),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _SidebarNavRow(
-                        icon: _section == _DesktopNavSection.settings
-                            ? CupertinoIcons.gear_solid
-                            : CupertinoIcons.gear,
-                        label: 'Máy chủ & Cài đặt',
-                        selected: _section == _DesktopNavSection.settings,
-                        onTap: () {
-                          setState(
-                            () => _section = _DesktopNavSection.settings,
-                          );
-                          unawaited(st.refreshFleetOverview(silent: true));
-                        },
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: st.isUserLoggedIn
-                          ? '${st.currentUser!.displayName} (@${st.currentUser!.username})'
-                          : 'Đăng nhập / Tạo User đồng bộ',
-                      visualDensity: VisualDensity.compact,
-                      constraints:
-                          const BoxConstraints(minWidth: 28, minHeight: 28),
-                      padding: EdgeInsets.zero,
-                      onPressed: () => showAccountAuthSheet(context, state: st),
-                      icon: Icon(
-                        st.isUserLoggedIn
-                            ? CupertinoIcons.person_fill
-                            : CupertinoIcons.person,
-                        size: 14,
-                        color: st.isUserLoggedIn
-                            ? accent
-                            : T3Colors.inkSecondary(context),
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: T3Colors.isDark(context)
-                          ? 'Chuyển sang giao diện Sáng'
-                          : 'Chuyển sang giao diện Tối',
-                      visualDensity: VisualDensity.compact,
-                      constraints:
-                          const BoxConstraints(minWidth: 28, minHeight: 28),
-                      padding: EdgeInsets.zero,
-                      onPressed: () {
-                        final next = T3Colors.isDark(context)
-                            ? ThemeMode.light
-                            : ThemeMode.dark;
-                        unawaited(prefs.setThemeMode(next));
-                      },
-                      icon: Icon(
-                        T3Colors.isDark(context)
-                            ? CupertinoIcons.sun_max
-                            : CupertinoIcons.moon,
-                        size: 14,
-                        color: T3Colors.inkSecondary(context),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
         ],
       ),
     );
@@ -2309,17 +2555,14 @@ class _ConversationSegment extends StatelessWidget {
     required this.label,
     required this.selected,
     required this.onTap,
-    this.badgeCount = 0,
   });
 
   final String label;
   final bool selected;
   final VoidCallback onTap;
-  final int badgeCount;
 
   @override
   Widget build(BuildContext context) {
-    final accent = T3Colors.accent(context);
     return Expanded(
       child: InkWell(
         borderRadius: BorderRadius.circular(6),
@@ -2356,27 +2599,6 @@ class _ConversationSegment extends StatelessWidget {
                   ),
                 ),
               ),
-              if (badgeCount > 0) ...[
-                const SizedBox(width: 4),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 4,
-                    vertical: 0.5,
-                  ),
-                  decoration: BoxDecoration(
-                    color: accent,
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Text(
-                    '$badgeCount',
-                    style: TextStyle(
-                      fontSize: 9.5,
-                      fontWeight: FontWeight.w700,
-                      color: T3Colors.onAccent(context),
-                    ),
-                  ),
-                ),
-              ],
             ],
           ),
         ),
@@ -2385,34 +2607,40 @@ class _ConversationSegment extends StatelessWidget {
   }
 }
 
-class _SidebarNavRow extends StatefulWidget {
-  const _SidebarNavRow({
+class _StudioRailItem extends StatefulWidget {
+  const _StudioRailItem({
     required this.icon,
     required this.label,
     required this.selected,
+    required this.expanded,
     required this.onTap,
+    this.badgeCount = 0,
   });
 
   final IconData icon;
   final String label;
   final bool selected;
+  final bool expanded;
   final VoidCallback onTap;
+  final int badgeCount;
 
   @override
-  State<_SidebarNavRow> createState() => _SidebarNavRowState();
+  State<_StudioRailItem> createState() => _StudioRailItemState();
 }
 
-class _SidebarNavRowState extends State<_SidebarNavRow> {
+class _StudioRailItemState extends State<_StudioRailItem> {
   bool _hovered = false;
 
   @override
   Widget build(BuildContext context) {
+    final pillBg = T3Colors.activePillBg(context);
+    final pillFg = T3Colors.activePillFg(context);
     final accent = T3Colors.accent(context);
     final fg = widget.selected
-        ? accent
+        ? pillFg
         : (_hovered ? T3Colors.ink(context) : T3Colors.inkSecondary(context));
 
-    return Semantics(
+    final tile = Semantics(
       button: true,
       selected: widget.selected,
       excludeSemantics: true,
@@ -2421,111 +2649,131 @@ class _SidebarNavRowState extends State<_SidebarNavRow> {
         onEnter: (_) => setState(() => _hovered = true),
         onExit: (_) => setState(() => _hovered = false),
         child: InkWell(
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(10),
           onTap: widget.onTap,
           child: Container(
-            height: 32,
-            padding: const EdgeInsets.symmetric(horizontal: 10),
+            height: 36,
+            padding: EdgeInsets.symmetric(horizontal: widget.expanded ? 11 : 0),
             decoration: BoxDecoration(
               color: widget.selected
-                  ? T3Colors.activeWash(context)
+                  ? pillBg
                   : (_hovered
                       ? T3Colors.hoverWash(context)
                       : Colors.transparent),
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(10),
             ),
             child: Row(
+              mainAxisAlignment: widget.expanded
+                  ? MainAxisAlignment.start
+                  : MainAxisAlignment.center,
               children: [
-                Icon(widget.icon, size: 15, color: fg),
-                const SizedBox(width: 9),
-                Expanded(
-                  child: Text(
-                    widget.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight:
-                          widget.selected ? FontWeight.w600 : FontWeight.w500,
-                      color: widget.selected
-                          ? T3Colors.ink(context)
-                          : T3Colors.inkSecondary(context),
+                Icon(widget.icon, size: 16.5, color: fg),
+                if (widget.expanded) ...[
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      widget.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: widget.selected
+                            ? FontWeight.w700
+                            : FontWeight.w500,
+                        color: widget.selected
+                            ? pillFg
+                            : T3Colors.inkSecondary(context),
+                      ),
                     ),
                   ),
-                ),
+                  if (widget.badgeCount > 0)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 1.5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: accent,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        '${widget.badgeCount}',
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                          fontFeatures: T3Colors.tabularDigits,
+                          color: T3Colors.onAccent(context),
+                        ),
+                      ),
+                    ),
+                ],
               ],
             ),
           ),
         ),
       ),
     );
+
+    return widget.expanded ? tile : Tooltip(message: widget.label, child: tile);
   }
 }
 
-class _EngineFilterChip extends StatelessWidget {
-  const _EngineFilterChip({
+class _QuickFilterPill extends StatelessWidget {
+  const _QuickFilterPill({
     required this.label,
-    required this.count,
     required this.selected,
-    required this.dotColor,
     required this.onTap,
+    this.dotColor,
   });
 
   final String label;
-  final int count;
   final bool selected;
-  final Color? dotColor;
   final VoidCallback onTap;
+  final Color? dotColor;
 
   @override
   Widget build(BuildContext context) {
-    final accent = T3Colors.accent(context);
-    return Expanded(
-      child: InkWell(
-        borderRadius: BorderRadius.circular(999),
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-          decoration: BoxDecoration(
+    final pillBg = T3Colors.activePillBg(context);
+    final pillFg = T3Colors.activePillFg(context);
+    return InkWell(
+      borderRadius: BorderRadius.circular(999),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(
+          color: selected ? pillBg : T3Colors.surface(context),
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(
             color: selected
-                ? T3Colors.activeWash(context)
-                : T3Colors.elevated(context),
-            borderRadius: BorderRadius.circular(999),
-            border: Border.all(
-              color: selected
-                  ? accent.withValues(alpha: 0.45)
-                  : Colors.transparent,
-              width: 0.75,
-            ),
+                ? pillFg.withValues(alpha: 0.25)
+                : T3Colors.border(context),
+            width: 0.75,
           ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              if (dotColor != null) ...[
-                Container(
-                  width: 5,
-                  height: 5,
-                  decoration: BoxDecoration(
-                    color: dotColor,
-                    shape: BoxShape.circle,
-                  ),
-                ),
-                const SizedBox(width: 3),
-              ],
-              Flexible(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 10.5,
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                    color: selected ? accent : T3Colors.inkSecondary(context),
-                  ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (dotColor != null) ...[
+              Container(
+                width: 6,
+                height: 6,
+                decoration: BoxDecoration(
+                  color: dotColor,
+                  shape: BoxShape.circle,
                 ),
               ),
+              const SizedBox(width: 5),
             ],
-          ),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                fontFeatures: T3Colors.tabularDigits,
+                color: selected ? pillFg : T3Colors.inkSecondary(context),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -2556,6 +2804,13 @@ class _DesktopSessionTile extends StatefulWidget {
 class _DesktopSessionTileState extends State<_DesktopSessionTile> {
   bool _hovered = false;
 
+  IconData _engineIcon(AgentEngineId eng) => switch (eng) {
+        AgentEngineId.hq => CupertinoIcons.sparkles,
+        AgentEngineId.antigravity => CupertinoIcons.chevron_left_slash_chevron_right,
+        AgentEngineId.hermes => CupertinoIcons.bolt_horizontal_fill,
+        AgentEngineId.harness => Icons.terminal_rounded,
+      };
+
   @override
   Widget build(BuildContext context) {
     final s = widget.session;
@@ -2573,64 +2828,58 @@ class _DesktopSessionTileState extends State<_DesktopSessionTile> {
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
       child: InkWell(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(12),
         onTap: widget.onTap,
         child: Container(
-          margin: const EdgeInsets.symmetric(vertical: 1.5),
-          padding: const EdgeInsets.fromLTRB(8, 7, 8, 7),
+          margin: const EdgeInsets.symmetric(vertical: 2),
+          padding: const EdgeInsets.fromLTRB(9, 8, 9, 8),
           decoration: BoxDecoration(
             color: widget.isActive
-                ? T3Colors.activeWash(context)
+                ? T3Colors.activePillBg(context)
                 : (_hovered ? T3Colors.hoverWash(context) : Colors.transparent),
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: widget.isActive
+                  ? accent.withValues(alpha: 0.25)
+                  : Colors.transparent,
+              width: 0.85,
+            ),
           ),
           child: Row(
             children: [
               Container(
-                width: 3,
-                height: 26,
-                margin: const EdgeInsets.only(right: 8),
+                width: 30,
+                height: 30,
                 decoration: BoxDecoration(
                   color: widget.isActive
-                      ? accent
-                      : (widget.showEngineInSubtitle
-                          ? engColor.withValues(alpha: 0.55)
-                          : Colors.transparent),
-                  borderRadius: BorderRadius.circular(99),
+                      ? T3Colors.surface(context)
+                      : engColor.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                alignment: Alignment.center,
+                child: Icon(
+                  running ? CupertinoIcons.bolt_fill : _engineIcon(s.engine),
+                  size: 14,
+                  color: running ? T3Colors.amberOf(context) : engColor,
                 ),
               ),
+              const SizedBox(width: 9),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      children: [
-                        if (running) ...[
-                          Icon(
-                            CupertinoIcons.bolt_fill,
-                            size: 11,
-                            color: T3Colors.amberOf(context),
-                          ),
-                          const SizedBox(width: 4),
-                        ],
-                        Expanded(
-                          child: Text(
-                            s.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: widget.isActive
-                                  ? FontWeight.w600
-                                  : FontWeight.w500,
-                              color: widget.isActive
-                                  ? T3Colors.ink(context)
-                                  : T3Colors.ink(context)
-                                      .withValues(alpha: 0.92),
-                            ),
-                          ),
-                        ),
-                      ],
+                    Text(
+                      s.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12.8,
+                        fontWeight:
+                            widget.isActive ? FontWeight.w700 : FontWeight.w600,
+                        color: widget.isActive
+                            ? T3Colors.activePillFg(context)
+                            : T3Colors.ink(context),
+                      ),
                     ),
                     const SizedBox(height: 2),
                     Text(
@@ -2645,6 +2894,7 @@ class _DesktopSessionTileState extends State<_DesktopSessionTile> {
                   ],
                 ),
               ),
+              const SizedBox(width: 4),
               if (_hovered)
                 IconButton(
                   tooltip: 'Xóa phiên',

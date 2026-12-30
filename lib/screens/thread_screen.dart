@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../models/agent_models.dart';
 import '../services/agent_state.dart';
@@ -282,17 +283,46 @@ class _ThreadScreenState extends State<ThreadScreen> {
   }) {
     final isMac = Platform.isMacOS;
     final mod = isMac ? '⌘' : 'Ctrl+';
+    final eng = session?.engine ?? st.selectedEngine;
+    final engColor = T3Colors.engineBadgeColor(context, eng);
+    final lastAssistant = st.timeline
+        .where(
+          (item) =>
+              item.role == AgentTimelineRole.assistant &&
+              item.content.trim().isNotEmpty,
+        )
+        .lastOrNull;
+    final latestMetrics = lastAssistant?.metrics;
+
+    String metricsSummary() {
+      if (latestMetrics == null) return session?.projectLabel ?? 'Sẵn sàng';
+      final parts = <String>[];
+      if (latestMetrics.inputTokens > 0 || latestMetrics.outputTokens > 0) {
+        parts.add(
+          '${formatCompactTokenCount(latestMetrics.inputTokens)} · ${formatCompactTokenCount(latestMetrics.outputTokens)} token',
+        );
+      }
+      if (latestMetrics.tokensPerSec > 0) {
+        parts.add('${latestMetrics.tokensPerSec.toStringAsFixed(1)} tok/s');
+      }
+      if (latestMetrics.durationMs > 0) {
+        parts.add('${(latestMetrics.durationMs / 1000.0).toStringAsFixed(1)}s');
+      }
+      return parts.isNotEmpty
+          ? parts.join(' · ')
+          : (session?.projectLabel ?? 'Sẵn sàng');
+    }
 
     return Container(
       height: T3Colors.compactHeaderHeight,
       padding: EdgeInsets.fromLTRB(
-        widget.leadingWidget != null ? 6 : 16,
+        widget.leadingWidget != null ? 8 : 18,
         0,
-        10,
+        14,
         0,
       ),
       decoration: BoxDecoration(
-        color: T3Colors.canvas(context),
+        color: T3Colors.surface(context),
         border: Border(
           bottom: BorderSide(color: T3Colors.border(context), width: 0.75),
         ),
@@ -301,115 +331,247 @@ class _ThreadScreenState extends State<ThreadScreen> {
         children: [
           if (widget.leadingWidget != null) ...[
             widget.leadingWidget!,
-            const SizedBox(width: 2),
+            const SizedBox(width: 4),
           ],
+          Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              color: T3Colors.activePillBg(context),
+              borderRadius: BorderRadius.circular(11),
+            ),
+            alignment: Alignment.center,
+            child: Icon(
+              CupertinoIcons.sparkles,
+              size: 16,
+              color: engColor,
+            ),
+          ),
+          const SizedBox(width: 11),
           Expanded(
-            child: Tooltip(
-              message:
-                  '${st.activeHost?.name ?? 'Chưa chọn máy'} · ${session?.projectLabel ?? 'Sẵn sàng nhận lệnh'}',
-              waitDuration: const Duration(milliseconds: 500),
-              child: Row(
-                children: [
-                  Flexible(
-                    child: Text(
-                      session?.title ?? 'Không gian làm việc AI',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: -0.2,
-                        color: T3Colors.ink(context),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        session?.title ?? 'Không gian làm việc AI',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.2,
+                          color: T3Colors.ink(context),
+                        ),
                       ),
                     ),
-                  ),
-                  if (git != null && git.isGit) ...[
-                    const SizedBox(width: 8),
-                    InkWell(
-                      borderRadius: BorderRadius.circular(6),
-                      onTap: () => _showGitFilesDialog(
-                        git,
-                        session?.projectLabel ?? 'Git',
-                      ),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 2,
+                    if (git != null && git.isGit) ...[
+                      const SizedBox(width: 8),
+                      InkWell(
+                        borderRadius: BorderRadius.circular(999),
+                        onTap: () => _showGitFilesDialog(
+                          git,
+                          session?.projectLabel ?? 'Git',
                         ),
-                        decoration: BoxDecoration(
-                          color: T3Colors.elevated(context),
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(
-                            color: T3Colors.border(context),
-                            width: 0.7,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
                           ),
-                        ),
-                        child: Text(
-                          git.changedCount > 0
-                              ? '⎇ ${git.branch} (${git.changedCount})'
-                              : '⎇ ${git.branch}',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontFamily: T3Colors.monoFontFamily,
-                            fontFamilyFallback: T3Colors.monoFontFallback,
-                            fontWeight: FontWeight.w600,
-                            fontFeatures: T3Colors.tabularDigits,
+                          decoration: BoxDecoration(
                             color: git.changedCount > 0
                                 ? T3Colors.amberOf(context)
-                                : T3Colors.inkSecondary(context),
+                                    .withValues(alpha: 0.14)
+                                : T3Colors.elevated(context),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(
+                              color: git.changedCount > 0
+                                  ? T3Colors.amberOf(context)
+                                      .withValues(alpha: 0.32)
+                                  : T3Colors.border(context),
+                              width: 0.7,
+                            ),
                           ),
+                          child: Text(
+                            git.changedCount > 0
+                                ? '⎇ ${git.branch} · C${git.changedCount}'
+                                : '⎇ ${git.branch}',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontFamily: T3Colors.monoFontFamily,
+                              fontFamilyFallback: T3Colors.monoFontFallback,
+                              fontWeight: FontWeight.w600,
+                              fontFeatures: T3Colors.tabularDigits,
+                              color: git.changedCount > 0
+                                  ? T3Colors.amberOf(context)
+                                  : T3Colors.inkSecondary(context),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 2),
+                Row(
+                  children: [
+                    if (lastAssistant != null) ...[
+                      InkWell(
+                        borderRadius: BorderRadius.circular(6),
+                        onTap: () {
+                          Clipboard.setData(
+                            ClipboardData(text: lastAssistant.content),
+                          );
+                          HapticFeedback.selectionClick();
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 2,
+                            vertical: 1,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                CupertinoIcons.doc_on_doc,
+                                size: 11,
+                                color: T3Colors.inkMuted(context),
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                'Sao chép',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w500,
+                                  color: T3Colors.inkSecondary(context),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        child: Text(
+                          '·',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: T3Colors.inkMuted(context),
+                          ),
+                        ),
+                      ),
+                    ],
+                    Icon(
+                      CupertinoIcons.speedometer,
+                      size: 11,
+                      color: T3Colors.inkMuted(context),
+                    ),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Text(
+                        metricsSummary(),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w500,
+                          fontFeatures: T3Colors.tabularDigits,
+                          color: T3Colors.inkSecondary(context),
                         ),
                       ),
                     ),
                   ],
-                ],
-              ),
+                ),
+              ],
             ),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 10),
           if (session != null) ...[
             UnifiedAgentSwitcherButton(state: st),
-            const SizedBox(width: 4),
+            const SizedBox(width: 6),
           ],
           if (widget.leadingWidget != null && widget.onOpenCommandPalette != null)
             IconButton(
               tooltip: 'Bảng lệnh nhanh (${mod}K)',
               visualDensity: VisualDensity.compact,
-              constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+              constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
               padding: EdgeInsets.zero,
+              style: IconButton.styleFrom(
+                backgroundColor: T3Colors.elevated(context),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(9),
+                ),
+              ),
               onPressed: widget.onOpenCommandPalette,
               icon: Icon(
                 CupertinoIcons.search,
-                size: 15.5,
+                size: 15,
                 color: T3Colors.inkSecondary(context),
               ),
             ),
           IconButton(
             tooltip: 'Hội thoại giọng nói 2 chiều với AI',
             visualDensity: VisualDensity.compact,
-            constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
             padding: EdgeInsets.zero,
+            style: IconButton.styleFrom(
+              backgroundColor: T3Colors.activePillBg(context),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(9),
+              ),
+            ),
             onPressed: () => showVoiceConversationSheet(context, state: st),
             icon: Icon(
               CupertinoIcons.waveform,
-              size: 15.5,
-              color: accent,
+              size: 15,
+              color: T3Colors.activePillFg(context),
             ),
           ),
-          if (widget.onToggleFocusMode != null)
+          if (widget.onToggleInspector != null) ...[
+            const SizedBox(width: 4),
+            IconButton(
+              tooltip: widget.inspectorOpen
+                  ? 'Ẩn Bảng ngữ cảnh (${mod}I)'
+                  : 'Hiện Bảng ngữ cảnh (${mod}I)',
+              visualDensity: VisualDensity.compact,
+              constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+              padding: EdgeInsets.zero,
+              style: IconButton.styleFrom(
+                backgroundColor: widget.inspectorOpen
+                    ? T3Colors.activePillBg(context)
+                    : T3Colors.elevated(context),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(9),
+                ),
+              ),
+              onPressed: widget.onToggleInspector,
+              icon: Icon(
+                CupertinoIcons.sidebar_right,
+                size: 15,
+                color: widget.inspectorOpen
+                    ? T3Colors.activePillFg(context)
+                    : T3Colors.inkSecondary(context),
+              ),
+            ),
+          ],
+          if (widget.onToggleFocusMode != null) ...[
+            const SizedBox(width: 4),
             IconButton(
               tooltip: widget.focusMode
                   ? 'Thoát chế độ Tập trung ($mod⇧F)'
                   : 'Chế độ Tập trung ($mod⇧F)',
               visualDensity: VisualDensity.compact,
-              constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+              constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
               padding: EdgeInsets.zero,
               style: IconButton.styleFrom(
                 backgroundColor: widget.focusMode
-                    ? T3Colors.activeWash(context)
-                    : Colors.transparent,
+                    ? T3Colors.activePillBg(context)
+                    : T3Colors.elevated(context),
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(7),
+                  borderRadius: BorderRadius.circular(9),
                 ),
               ),
               onPressed: widget.onToggleFocusMode,
@@ -417,38 +579,13 @@ class _ThreadScreenState extends State<ThreadScreen> {
                 widget.focusMode
                     ? CupertinoIcons.arrow_down_right_arrow_up_left
                     : CupertinoIcons.arrow_up_left_arrow_down_right,
-                size: 14.5,
+                size: 14,
                 color: widget.focusMode
-                    ? accent
+                    ? T3Colors.activePillFg(context)
                     : T3Colors.inkSecondary(context),
               ),
             ),
-          if (widget.onToggleInspector != null)
-            IconButton(
-              tooltip: widget.inspectorOpen
-                  ? 'Ẩn Bảng ngữ cảnh (${mod}I)'
-                  : 'Hiện Bảng ngữ cảnh (${mod}I)',
-              visualDensity: VisualDensity.compact,
-              constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
-              padding: EdgeInsets.zero,
-              style: IconButton.styleFrom(
-                backgroundColor: widget.inspectorOpen
-                    ? T3Colors.activeWash(context)
-                    : Colors.transparent,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(7),
-                ),
-              ),
-              onPressed: widget.onToggleInspector,
-              icon: Icon(
-                CupertinoIcons.sidebar_right,
-                size: 15.5,
-                color: widget.inspectorOpen
-                    ? accent
-                    : T3Colors.inkSecondary(context),
-              ),
-            )
-          else if (!widget.embeddedInTab) ...[
+          ] else if (!widget.embeddedInTab) ...[
             const SizedBox(width: 2),
             IconButton(
               tooltip: 'Chọn máy',
@@ -899,6 +1036,9 @@ class _ThreadScreenState extends State<ThreadScreen> {
                                           streamTick: st.streamTick,
                                           baseUrl: st.baseUrl,
                                           authToken: st.token,
+                                          agentLabel:
+                                              session?.engine.displayName ??
+                                                  st.selectedEngine.displayName,
                                         ),
                                       ToolGroupTimelineEntry(:final items) =>
                                         ToolActivityGroupCard(

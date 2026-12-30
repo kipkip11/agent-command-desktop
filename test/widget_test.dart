@@ -95,20 +95,30 @@ HOST_DISPLAY_NAME="Mac mini Pro"
         );
         await tester.pump();
 
-        // Unified macOS Source List Sidebar (no 52px rail):
-        // Conversation filters + 3 clean Studio rows.
-        expect(find.text('Tất cả'), findsWidgets);
-        expect(find.text('1-1'), findsOneWidget);
-        expect(find.text('Nhóm'), findsOneWidget);
-        expect(find.text('HQ'), findsOneWidget);
-        expect(find.text('AGY'), findsOneWidget);
-        expect(find.text('Hermes'), findsOneWidget);
-        expect(find.text('Harness'), findsOneWidget);
-        expect(find.bySemanticsLabel('Kho & Kết nối'), findsOneWidget);
+        // 3-Pane HQ AI Studio Shell (Navigation Rail + Session List + Main Canvas)
+        expect(find.text('HQ AI Studio'), findsOneWidget);
+        expect(find.bySemanticsLabel('Trò chuyện'), findsOneWidget);
+        expect(find.bySemanticsLabel('Nhóm AI'), findsOneWidget);
+        expect(find.bySemanticsLabel('AI-OS PRO'), findsOneWidget);
+        expect(find.bySemanticsLabel('Kho Studio'), findsOneWidget);
         expect(find.bySemanticsLabel('Tự động hóa'), findsOneWidget);
-        expect(find.bySemanticsLabel('Máy chủ & Cài đặt'), findsOneWidget);
+        expect(find.bySemanticsLabel('Cài đặt'), findsWidgets);
+        expect(find.text('Tất cả (0)'), findsOneWidget);
+        expect(find.text('HQ'), findsWidgets);
+        expect(find.text('AGV'), findsOneWidget);
+        expect(find.text('Hermes'), findsOneWidget);
+        expect(find.text('DSH'), findsOneWidget);
+        expect(find.text('AI-OS Tự động'), findsOneWidget);
         expect(find.text('Ngữ cảnh'), findsNothing);
         expect(tester.takeException(), isNull);
+
+        // Cycle Smart Intent Gate pill in Composer (Auto -> Fast -> AI-OS PRO -> Auto)
+        await tester.tap(find.text('AI-OS Tự động'));
+        await tester.pump();
+        expect(find.text('Nhanh'), findsOneWidget);
+        await tester.tap(find.text('Nhanh'));
+        await tester.pump();
+        expect(find.text('AI-OS PRO'), findsWidgets);
 
         // Toggle Inspector overlay open cleanly on demand
         await tester.tap(find.byIcon(CupertinoIcons.sidebar_right).first);
@@ -122,8 +132,8 @@ HOST_DISPLAY_NAME="Mac mini Pro"
         await prefs.setInspectorVisible(false);
         await tester.pump(const Duration(milliseconds: 200));
 
-        // Switch to Kho & Kết nối (unified 5-tab Studio Hub)
-        await tester.tap(find.bySemanticsLabel('Kho & Kết nối'));
+        // Switch to Kho Studio (unified 5-tab Studio Hub)
+        await tester.tap(find.bySemanticsLabel('Kho Studio'));
         await tester.pump(const Duration(milliseconds: 200));
         expect(find.text('Kho Studio · Skills, Plugins & Kho Repo'), findsOneWidget);
         expect(find.text('Skills'), findsOneWidget);
@@ -145,19 +155,19 @@ HOST_DISPLAY_NAME="Mac mini Pro"
         expect(find.text('Lịch trình · Tự động hóa (Routines)'), findsOneWidget);
         expect(tester.takeException(), isNull);
 
-        // Switch to Nhóm filter in Unified Sidebar
-        await tester.tap(find.text('Nhóm'));
+        // Switch to Nhóm AI workspace via Rail
+        await tester.tap(find.bySemanticsLabel('Nhóm AI'));
         await tester.pump(const Duration(milliseconds: 200));
         expect(tester.takeException(), isNull);
 
-        // Resize down to minimum desktop window dimensions and switch to dark mode
+        // Resize down to compact desktop window dimensions (Rail collapses cleanly) & Dark Mode
         await prefs.setThemeMode(ThemeMode.dark);
         tester.view.physicalSize = const Size(900, 620);
         await tester.pump(const Duration(milliseconds: 200));
         expect(tester.takeException(), isNull);
 
-        // Switch to Máy chủ & Cài đặt and confirm zero overflow
-        await tester.tap(find.bySemanticsLabel('Máy chủ & Cài đặt'));
+        // Switch to Cài đặt and confirm zero overflow
+        await tester.tap(find.bySemanticsLabel('Cài đặt').first);
         await tester.pump(const Duration(milliseconds: 200));
         expect(find.text('Máy chủ & Cài đặt Desktop'), findsOneWidget);
         expect(tester.takeException(), isNull);

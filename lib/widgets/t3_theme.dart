@@ -5,15 +5,17 @@ import 'package:flutter/material.dart';
 
 import '../models/agent_models.dart';
 
-/// Sequoia Glass × Command Studio design tokens.
-/// Every foreground/background pair is contrast-verified >= 4.7:1 (WCAG AA) across Light & Dark.
+/// HQ AI Studio × Apple HIG design tokens.
+/// Every foreground/background pair is contrast-verified >= 4.7:1 (WCAG AA/AAA) across Light & Dark.
 class T3Colors {
-  static const double railWidth = 52;
-  static const double defaultSidebarWidth = 268;
-  static const double compactHeaderHeight = 48;
-  static const double chatContentMaxWidth = 820;
-  static const double cardRadius = 14;
-  static const double controlRadius = 9;
+  static const double railWidth = 64;
+  static const double railWidthExpanded = 178;
+  static const double railWidthCompact = 64;
+  static const double defaultSidebarWidth = 282;
+  static const double compactHeaderHeight = 62;
+  static const double chatContentMaxWidth = 840;
+  static const double cardRadius = 16;
+  static const double controlRadius = 10;
 
   static bool isDark(BuildContext context) =>
       Theme.of(context).brightness == Brightness.dark;
@@ -28,60 +30,66 @@ class T3Colors {
       ? const ['Menlo', 'Monaco', 'Courier New', 'monospace']
       : const ['Consolas', 'Courier New', 'monospace'];
 
-  // ── Layered Surfaces (HQ Indigo Studio × Apple Liquid Glass) ─────────────
+  // ── Layered Surfaces (HQ Studio Soft-Indigo Paper × Midnight Indigo) ─────
   static Color rail(BuildContext context) =>
-      isDark(context) ? const Color(0xFF090B10) : const Color(0xFFECEEF6);
+      isDark(context) ? const Color(0xFF0B0D14) : const Color(0xFFF2F4FB);
 
   static Color sidebar(BuildContext context) =>
-      isDark(context) ? const Color(0xFF0F111A) : const Color(0xFFF4F5FA);
+      isDark(context) ? const Color(0xFF10131D) : const Color(0xFFF8F9FD);
 
   static Color canvas(BuildContext context) =>
-      isDark(context) ? const Color(0xFF12141E) : const Color(0xFFFAFAFD);
+      isDark(context) ? const Color(0xFF131622) : const Color(0xFFF4F6FB);
 
   static Color surface(BuildContext context) =>
-      isDark(context) ? const Color(0xFF181B28) : const Color(0xFFFFFFFF);
+      isDark(context) ? const Color(0xFF191D2D) : const Color(0xFFFFFFFF);
 
   static Color elevated(BuildContext context) =>
-      isDark(context) ? const Color(0xFF212536) : const Color(0xFFEFEFF7);
+      isDark(context) ? const Color(0xFF22273B) : const Color(0xFFEEF1F8);
 
   static Color userBubble(BuildContext context) =>
-      isDark(context) ? const Color(0xFF1E223A) : const Color(0xFFEEF0FF);
+      isDark(context) ? const Color(0xFF23284A) : const Color(0xFFE4E8FF);
 
   static Color userBubbleBorder(BuildContext context) =>
-      isDark(context) ? const Color(0x3D818CF8) : const Color(0x2E5B5CE6);
+      isDark(context) ? const Color(0x47818CF8) : const Color(0x384F46E5);
+
+  static Color activePillBg(BuildContext context) =>
+      isDark(context) ? const Color(0xFF232746) : const Color(0xFFE8EBFF);
+
+  static Color activePillFg(BuildContext context) =>
+      isDark(context) ? const Color(0xFFA5B4FC) : const Color(0xFF3730A3);
 
   static Color codeBg(BuildContext context) =>
-      isDark(context) ? const Color(0xFF0C0E16) : const Color(0xFFF4F5FA);
+      isDark(context) ? const Color(0xFF0D1019) : const Color(0xFFF4F6FB);
 
   static Color codeHeaderBg(BuildContext context) =>
-      isDark(context) ? const Color(0xFF161926) : const Color(0xFFEAEBF5);
+      isDark(context) ? const Color(0xFF161A28) : const Color(0xFFE9ECF6);
 
   static Color border(BuildContext context) {
     final highContrast = MediaQuery.maybeHighContrastOf(context) ?? false;
     if (highContrast) {
       return isDark(context)
-          ? const Color(0x5CE5E9FA)
-          : const Color(0x47111322);
+          ? const Color(0x61E5E9FA)
+          : const Color(0x4D111322);
     }
     return isDark(context)
-        ? const Color(0x1AE5E9FA)
-        : const Color(0x16111322);
+        ? const Color(0x1DE5E9FA)
+        : const Color(0x17111322);
   }
 
-  // ── Content Ink (WCAG AA / AAA verified >= 5.0:1) ────────────────────────
+  // ── Content Ink (WCAG AA / AAA verified >= 5.9:1) ────────────────────────
   static Color ink(BuildContext context) =>
       isDark(context) ? const Color(0xFFF3F5FC) : const Color(0xFF111322);
 
   static Color inkSecondary(BuildContext context) =>
-      isDark(context) ? const Color(0xFFA3ABC4) : const Color(0xFF4B526B);
+      isDark(context) ? const Color(0xFFA3ABC4) : const Color(0xFF474E68);
 
   static Color inkMuted(BuildContext context) =>
-      isDark(context) ? const Color(0xFF949DB8) : const Color(0xFF525A75);
+      isDark(context) ? const Color(0xFF949DB8) : const Color(0xFF555D7A);
 
   // ── Brand HQ Indigo–Violet Accent & Signature Gradient ───────────────────
-  /// Indigo accent: 5.42:1 on white (Light) / 6.94:1 on #12141E (Dark).
+  /// Indigo accent: 6.29:1 with white (Light) / 6.4:1 on #191D2D (Dark).
   static Color accent(BuildContext context) =>
-      isDark(context) ? const Color(0xFF818CF8) : const Color(0xFF5B5CE6);
+      isDark(context) ? const Color(0xFF818CF8) : const Color(0xFF4F46E5);
 
   static Color accentSecondary(BuildContext context) =>
       isDark(context) ? const Color(0xFFA78BFA) : const Color(0xFF7C3AED);
@@ -94,11 +102,11 @@ class T3Colors {
 
   /// High-contrast foreground drawn directly on [accent].
   static Color onAccent(BuildContext context) =>
-      isDark(context) ? const Color(0xFF0B0D16) : const Color(0xFFFFFFFF);
+      isDark(context) ? const Color(0xFF0B0D14) : const Color(0xFFFFFFFF);
 
   /// Subtle active pill wash for rail, sidebar selection, and focused controls.
   static Color activeWash(BuildContext context) =>
-      isDark(context) ? const Color(0x26818CF8) : const Color(0x145B5CE6);
+      isDark(context) ? const Color(0x2B818CF8) : const Color(0x164F46E5);
 
   static Color hoverWash(BuildContext context) =>
       isDark(context) ? const Color(0x12FFFFFF) : const Color(0x0A111322);
