@@ -305,6 +305,7 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
   String _captureBackend = 'mss';
   String _voiceLocale = AgentVoiceService.localeVi;
   int _maxTurns = 10;
+  String _executionEngine = 'omni';
   bool _disableTapOnMacos = true;
   bool _fastPathEnabled = true;
   bool _memoryEnabled = true;
@@ -371,6 +372,7 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
     _gateProfile = (cfg['gate_profile'] ?? 'floor').toString();
     _captureBackend = (cfg['capture_backend'] ?? 'mss').toString();
     _maxTurns = int.tryParse((cfg['max_turns'] ?? '10').toString()) ?? 10;
+    _executionEngine = (cfg['execution_engine'] ?? 'omni').toString();
     _disableTapOnMacos = cfg['disable_tap_on_macos'] != false;
     _fastPathEnabled = cfg['fast_path_enabled'] != false;
     _memoryEnabled = cfg['memory_enabled'] != false;
@@ -399,6 +401,7 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
       'gate_profile': _gateProfile,
       'capture_backend': _captureBackend,
       'max_turns': _maxTurns,
+      'execution_engine': _executionEngine,
       'disable_tap_on_macos': _disableTapOnMacos,
       'fast_path_enabled': _fastPathEnabled,
       'memory_enabled': _memoryEnabled,
@@ -1682,10 +1685,11 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
                         spacing: 6,
                         runSpacing: 6,
                         children: const [
-                          'Mô tả màn hình',
+                          'Tạo báo cáo Excel doanh thu',
+                          'Tạo slide PowerPoint dự án',
+                          'Soạn văn bản Word kế hoạch',
                           'Mở Telegram',
-                          'Mở trình duyệt',
-                          'Mở Calculator',
+                          'Bật âm thanh',
                         ].map((cmd) {
                           return ActionChip(
                             visualDensity: VisualDensity.compact,
@@ -1728,6 +1732,18 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
                     final t = _ctrl.tasks[_ctrl.tasks.length - 1 - i];
                     final id = (t['task_id'] ?? t['id'])?.toString() ?? '?';
                     final st = (t['state'] ?? t['outcome'] ?? 'unknown').toString();
+                    final lane = (t['lane'] ?? '').toString();
+                    final laneLabel = switch (lane) {
+                      'fast_path' => '⚡ Tức thì',
+                      'office_report' => '📊 Văn phòng',
+                      'browser_web' => '🌐 Trình duyệt',
+                      'desktop_gui' => '🖥 Phần mềm',
+                      _ => '',
+                    };
+                    final rawArtifacts = t['artifacts'];
+                    final artifacts = rawArtifacts is List
+                        ? rawArtifacts.whereType<Map>().map((e) => e.cast<String, dynamic>()).toList()
+                        : const <Map<String, dynamic>>[];
                     final label = (t['title'] ?? t['text'] ?? 'Tác vụ #$id').toString();
                     final rawNotes = t['notes'];
                     final notes = rawNotes is List
@@ -1759,7 +1775,7 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
-                            '#$id · $st',
+                            laneLabel.isNotEmpty ? '#$id · $laneLabel' : '#$id · $st',
                             style: TextStyle(
                               fontSize: 10.5,
                               fontWeight: FontWeight.w700,
@@ -1794,6 +1810,28 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
                                     height: 1.35,
                                     color: T3Colors.inkSecondary(context),
                                   ),
+                                ),
+                              ],
+                              if (artifacts.isNotEmpty) ...[
+                                const SizedBox(height: 4),
+                                Wrap(
+                                  spacing: 5,
+                                  runSpacing: 4,
+                                  children: artifacts.map((a) {
+                                    final fname = (a['filename'] ?? 'report').toString();
+                                    final kind = (a['kind'] ?? '').toString().toUpperCase();
+                                    return Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: accent.withValues(alpha: 0.12),
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
+                                      child: Text(
+                                        '$kind · $fname',
+                                        style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: accent),
+                                      ),
+                                    );
+                                  }).toList(),
                                 ),
                               ],
                             ],
@@ -2228,6 +2266,20 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
                         ),
                       ],
                     ),
+                  ),
+                  SwitchListTile.adaptive(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      'Bộ điều phối toàn năng 4 làn (Excel / Word / PowerPoint / Web / App)',
+                      style: TextStyle(fontSize: 13, color: T3Colors.ink(context)),
+                    ),
+                    subtitle: Text(
+                      'Tự động chọn công cụ mạnh nhất theo yêu cầu; tắt để chỉ chạy thuần Freefall Vision',
+                      style: TextStyle(fontSize: 11.5, color: T3Colors.inkMuted(context)),
+                    ),
+                    value: _executionEngine == 'omni',
+                    onChanged: (v) => setState(() => _executionEngine = v ? 'omni' : 'freefall'),
                   ),
                   SwitchListTile.adaptive(
                     dense: true,
