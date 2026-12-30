@@ -2151,6 +2151,7 @@ class AgentGatewayClient {
     String? mode,
     String? provider,
     String? decider,
+    bool replaceActive = false,
   }) async {
     return _postJson(
       '/v1/studio/freefall/run',
@@ -2160,6 +2161,7 @@ class AgentGatewayClient {
         if (mode != null && mode.isNotEmpty) 'mode': mode,
         if (provider != null && provider.isNotEmpty) 'provider': provider,
         if (decider != null && decider.isNotEmpty) 'decider': decider,
+        if (replaceActive) 'replace_active': true,
       },
       timeout: const Duration(seconds: 35),
     );

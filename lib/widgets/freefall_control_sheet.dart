@@ -46,26 +46,14 @@ class _FreefallModeSpec {
 const List<_FreefallModeSpec> _kFreefallModes = [
   _FreefallModeSpec(
     id: 'dry-run',
-    label: 'Thử',
-    shortDesc: 'Chỉ lập kế hoạch lệnh, không click thật (an toàn mặc định)',
+    label: 'Thử an toàn (Dry-run)',
+    shortDesc: 'Quan sát màn hình & lập kế hoạch/trả lời, không click thật (mặc định)',
     icon: CupertinoIcons.shield,
   ),
   _FreefallModeSpec(
-    id: 'guide',
-    label: 'Chỉ dẫn',
-    shortDesc: 'Vẽ khoanh tròn / mũi tên trực quan trên màn hình, không click',
-    icon: CupertinoIcons.scope,
-  ),
-  _FreefallModeSpec(
-    id: 'background',
-    label: 'Nền',
-    shortDesc: 'Thực thi từng bước qua cổng kiểm duyệt an toàn',
-    icon: CupertinoIcons.layers_alt,
-  ),
-  _FreefallModeSpec(
     id: 'drive',
-    label: 'Điều khiển',
-    shortDesc: 'Cho phép Freefall thao tác trực tiếp chuột & bàn phím',
+    label: 'Điều khiển thật (Live)',
+    shortDesc: 'Click chuột, gõ phím & mở ứng dụng thật (nhấn Esc ×2 hoặc nút Đỏ để dừng)',
     icon: CupertinoIcons.hand_draw,
     isLiveControl: true,
   ),
@@ -138,7 +126,7 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
   void _syncPolling() {
     if (_hasRunningTasks) {
       _pollTimer ??= Timer.periodic(
-        const Duration(milliseconds: 2500),
+        const Duration(milliseconds: 1500),
         (_) => unawaited(_loadStatus(silent: true)),
       );
     } else {
@@ -361,7 +349,11 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
     }
   }
 
-  Future<void> _runCommand({String? overrideText, List<String>? lines}) async {
+  Future<void> _runCommand({
+    String? overrideText,
+    List<String>? lines,
+    bool replaceActive = false,
+  }) async {
     if (_running || !widget.state.isConnected) return;
     final text = (overrideText ?? _promptCtrl.text).trim();
     if (text.isEmpty && (lines == null || lines.isEmpty)) {
@@ -370,19 +362,23 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
       });
       return;
     }
+    final shouldReplace = replaceActive || _hasRunningTasks;
     HapticFeedback.mediumImpact();
     setState(() {
       _running = true;
       _errorMessage = '';
       _statusMessage = lines != null
           ? 'Đang gửi lệnh trực tiếp tới Freefall…'
-          : 'Đang giao tác vụ cho Freefall ($_mode)…';
+          : (shouldReplace
+              ? 'Đang dừng tác vụ cũ và chạy lệnh mới ($_mode)…'
+              : 'Đang giao tác vụ cho Freefall ($_mode)…');
     });
     try {
       final res = await widget.state.runFreefallTask(
         text: text,
         lines: lines,
         mode: _mode,
+        replaceActive: shouldReplace,
       );
       if (!mounted) return;
       if (overrideText == null && lines == null) {
@@ -393,8 +389,8 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
         _running = false;
         _active = res['active'] == true;
         _mode = (res['mode'] ?? _mode).toString();
-        _statusMessage = result is Map && result['task_id'] != null
-            ? 'Đã bắt đầu tác vụ #${result['task_id']} ở chế độ $_mode'
+        _statusMessage = result is Map && (result['task_id'] ?? result['id']) != null
+            ? 'Đang thực thi tác vụ #${result['task_id'] ?? result['id']} (${_mode == 'drive' ? 'Điều khiển thật' : 'Thử an toàn'})'
             : 'Freefall đã nhận lệnh thành công';
       });
       await _loadStatus(silent: true);
@@ -405,6 +401,7 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
         _statusMessage = '';
         _errorMessage = _friendlyError(e);
       });
+      await _loadStatus(silent: true);
     }
   }
 
@@ -1144,7 +1141,9 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
                       )
                     : const Icon(CupertinoIcons.play_fill, size: 14),
                 label: Text(
-                  _running ? 'Đang chạy…' : 'Chạy Freefall',
+                  _running
+                      ? 'Đang gửi…'
+                      : (_hasRunningTasks ? 'Dừng & chạy mới' : 'Chạy Freefall'),
                   style: const TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w700,
@@ -1263,12 +1262,24 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
                   ),
                   itemBuilder: (ctx, i) {
                     final t = _tasks[_tasks.length - 1 - i];
-                    final id = t['id']?.toString() ?? '?';
+                    final id = (t['task_id'] ?? t['id'])?.toString() ?? '?';
                     final st = (t['state'] ?? t['outcome'] ?? 'unknown').toString();
-                    final label = (t['text'] ?? t['notes'] ?? 'Tác vụ #$id').toString();
-                    final badgeColor = st == 'completed'
+                    final label = (t['title'] ?? t['text'] ?? 'Tác vụ #$id').toString();
+                    final rawNotes = t['notes'];
+                    final notes = rawNotes is List
+                        ? rawNotes
+                            .map((e) => e.toString().trim())
+                            .where((e) => e.isNotEmpty)
+                            .toList()
+                        : (rawNotes is String && rawNotes.trim().isNotEmpty
+                            ? [rawNotes.trim()]
+                            : const <String>[]);
+                    final lastNote = notes.isNotEmpty ? notes.last : '';
+                    final isDone = st == 'done' || st == 'completed';
+                    final isErr = st == 'stopped' || st == 'failed';
+                    final badgeColor = isDone
                         ? green
-                        : (st == 'stopped' || st == 'failed')
+                        : isErr
                             ? red
                             : accent;
                     return Row(
@@ -1294,14 +1305,34 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
                         ),
                         const SizedBox(width: 8),
                         Expanded(
-                          child: Text(
-                            label,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: T3Colors.ink(context),
-                            ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                label,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: T3Colors.ink(context),
+                                ),
+                              ),
+                              if (lastNote.isNotEmpty) ...[
+                                const SizedBox(height: 2),
+                                Text(
+                                  lastNote,
+                                  maxLines: 3,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    height: 1.35,
+                                    color: T3Colors.inkSecondary(context),
+                                  ),
+                                ),
+                              ],
+                            ],
                           ),
                         ),
                       ],

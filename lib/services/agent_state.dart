@@ -4071,6 +4071,7 @@ class AgentState extends ChangeNotifier {
     String? mode,
     String? provider,
     String? decider,
+    bool replaceActive = false,
   }) =>
       _client.runFreefallTask(
         text: text,
@@ -4078,6 +4079,7 @@ class AgentState extends ChangeNotifier {
         mode: mode,
         provider: provider,
         decider: decider,
+        replaceActive: replaceActive,
       );
 
   Future<Map<String, dynamic>> stopFreefall({bool force = false}) =>
