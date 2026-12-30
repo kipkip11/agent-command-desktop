@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
@@ -497,190 +498,265 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
                     ? ('Đang hoạt động', green, CupertinoIcons.circle_fill)
                     : ('Sẵn sàng (0 MB nền)', T3Colors.inkMuted(context), CupertinoIcons.pause_circle);
 
-    return Dialog(
-      backgroundColor: T3Colors.surface(context),
-      surfaceTintColor: Colors.transparent,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
-        side: BorderSide(color: T3Colors.border(context), width: 0.9),
-      ),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 860, maxHeight: 720),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // ── Header ────────────────────────────────────────────────────
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 14, 14, 12),
-              child: Row(
-                children: [
-                  Container(
-                    width: 36,
-                    height: 36,
-                    decoration: BoxDecoration(
-                      color: T3Colors.activeWash(context),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(
-                        color: accent.withValues(alpha: 0.25),
+    final isLiveMode = _ctrl.mode == 'drive';
+    final Color brandDot = _ctrl.isListening
+        ? red
+        : _ctrl.hasRunningTasks
+            ? green
+            : (isLiveMode ? amber : accent);
+
+    return CallbackShortcuts(
+      bindings: <ShortcutActivator, VoidCallback>{
+        const SingleActivator(LogicalKeyboardKey.escape): () =>
+            Navigator.of(context).pop(),
+        const SingleActivator(LogicalKeyboardKey.enter, meta: true): () {
+          if (_activeTab == 0 && !_ctrl.runningCommand && _ctrl.installed) {
+            unawaited(_runPrompt());
+          }
+        },
+        const SingleActivator(LogicalKeyboardKey.enter, control: true): () {
+          if (_activeTab == 0 && !_ctrl.runningCommand && _ctrl.installed) {
+            unawaited(_runPrompt());
+          }
+        },
+        const SingleActivator(LogicalKeyboardKey.keyR, meta: true): () {
+          if (_activeTab == 0 && !_ctrl.observing) {
+            unawaited(_ctrl.observeScreen());
+          }
+        },
+        const SingleActivator(LogicalKeyboardKey.keyR, control: true): () {
+          if (_activeTab == 0 && !_ctrl.observing) {
+            unawaited(_ctrl.observeScreen());
+          }
+        },
+      },
+      child: Focus(
+        autofocus: true,
+        child: Dialog(
+          backgroundColor: T3Colors.canvas(context),
+          surfaceTintColor: Colors.transparent,
+          insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(22),
+            side: BorderSide(color: T3Colors.border(context), width: 0.9),
+          ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 920, maxHeight: 740),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // ── Apple macOS Studio Sheet Header ──────────────────────────
+                Container(
+                  decoration: BoxDecoration(
+                    color: T3Colors.surface(context),
+                    borderRadius: const BorderRadius.vertical(
+                      top: Radius.circular(22),
+                    ),
+                    border: Border(
+                      bottom: BorderSide(
+                        color: T3Colors.border(context),
                         width: 0.8,
                       ),
                     ),
-                    child: Icon(
-                      CupertinoIcons.viewfinder,
-                      size: 19,
-                      color: accent,
-                    ),
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Row(
+                  padding: const EdgeInsets.fromLTRB(20, 14, 14, 14),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [
+                              brandDot.withValues(alpha: 0.18),
+                              brandDot.withValues(alpha: 0.08),
+                            ],
+                          ),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: brandDot.withValues(alpha: 0.28),
+                            width: 0.8,
+                          ),
+                        ),
+                        child: Icon(
+                          CupertinoIcons.viewfinder,
+                          size: 20,
+                          color: brandDot,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
                           children: [
-                            Flexible(
-                              child: Text(
-                                'Freefall · Điều khiển màn hình',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 15.5,
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: -0.2,
-                                  color: T3Colors.ink(context),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 3,
-                              ),
-                              decoration: BoxDecoration(
-                                color: statusColor.withValues(alpha: 0.12),
-                                borderRadius: BorderRadius.circular(999),
-                                border: Border.all(
-                                  color: statusColor.withValues(alpha: 0.30),
-                                  width: 0.75,
-                                ),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(statusIcon, size: 10, color: statusColor),
-                                  const SizedBox(width: 5),
-                                  Text(
-                                    statusLabel,
+                            Row(
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    'Freefall · Điều khiển màn hình',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w600,
-                                      color: statusColor,
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w700,
+                                      letterSpacing: -0.25,
+                                      color: T3Colors.ink(context),
                                     ),
                                   ),
-                                ],
+                                ),
+                                const SizedBox(width: 8),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: statusColor.withValues(alpha: 0.12),
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(statusIcon, size: 10, color: statusColor),
+                                      const SizedBox(width: 5),
+                                      Text(
+                                        statusLabel,
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                          color: statusColor,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              '$hostName · ${_ctrl.displayModelLabel}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                                color: T3Colors.inkSecondary(context),
                               ),
                             ),
                           ],
                         ),
-                        const SizedBox(height: 2),
-                        Text(
-                          'Máy đích: $hostName · Vision LLM: ${_ctrl.providerSpec.isNotEmpty ? _ctrl.providerSpec : 'Đang nạp…'}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: T3Colors.inkMuted(context),
+                      ),
+                      const SizedBox(width: 10),
+                      // Tab Switcher
+                      Container(
+                        padding: const EdgeInsets.all(3),
+                        decoration: BoxDecoration(
+                          color: T3Colors.canvas(context),
+                          borderRadius: BorderRadius.circular(11),
+                          border: Border.all(
+                            color: T3Colors.border(context),
+                            width: 0.75,
                           ),
                         ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  // Tab Switcher
-                  Container(
-                    padding: const EdgeInsets.all(3),
-                    decoration: BoxDecoration(
-                      color: T3Colors.elevated(context),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: T3Colors.border(context), width: 0.75),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        _buildTabPill(
-                          context,
-                          index: 0,
-                          icon: CupertinoIcons.play_circle,
-                          label: 'Điều khiển',
-                        ),
-                        _buildTabPill(
-                          context,
-                          index: 1,
-                          icon: CupertinoIcons.slider_horizontal_3,
-                          label: 'Cấu hình',
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Tooltip(
-                    message: 'Thu nhỏ thành thanh nổi chạy nền & bật nghe giọng nói',
-                    child: OutlinedButton.icon(
-                      key: const ValueKey('freefall_background_btn'),
-                      style: OutlinedButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
-                        minimumSize: const Size(0, 32),
-                        padding: const EdgeInsets.symmetric(horizontal: 10),
-                        side: BorderSide(
-                          color: _ctrl.backgroundMode
-                              ? accent
-                              : T3Colors.border(context),
-                        ),
-                        backgroundColor: _ctrl.backgroundMode
-                            ? T3Colors.activeWash(context)
-                            : null,
-                        foregroundColor: _ctrl.backgroundMode
-                            ? accent
-                            : T3Colors.ink(context),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(9),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            _buildTabPill(
+                              context,
+                              index: 0,
+                              icon: CupertinoIcons.play_circle,
+                              label: 'Điều khiển',
+                            ),
+                            _buildTabPill(
+                              context,
+                              index: 1,
+                              icon: CupertinoIcons.slider_horizontal_3,
+                              label: 'Cấu hình',
+                            ),
+                          ],
                         ),
                       ),
-                      onPressed: _enterBackgroundVoiceMode,
-                      icon: const Icon(CupertinoIcons.waveform, size: 13.5),
-                      label: const Text(
-                        'Chạy nền',
-                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                      const SizedBox(width: 8),
+                      Tooltip(
+                        message:
+                            'Thu nhỏ thành thanh nổi chạy nền & bật nghe giọng nói',
+                        child: FilledButton.tonalIcon(
+                          key: const ValueKey('freefall_background_btn'),
+                          style: FilledButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            minimumSize: const Size(0, 34),
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                            backgroundColor: _ctrl.backgroundMode
+                                ? accent.withValues(alpha: 0.16)
+                                : T3Colors.canvas(context),
+                            foregroundColor: _ctrl.backgroundMode
+                                ? accent
+                                : T3Colors.ink(context),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(999),
+                              side: BorderSide(
+                                color: _ctrl.backgroundMode
+                                    ? accent.withValues(alpha: 0.45)
+                                    : T3Colors.border(context),
+                                width: 0.8,
+                              ),
+                            ),
+                          ),
+                          onPressed: _enterBackgroundVoiceMode,
+                          icon: const Icon(CupertinoIcons.waveform, size: 13.5),
+                          label: const Text(
+                            'Chạy nền',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
                       ),
-                    ),
+                      const SizedBox(width: 4),
+                      IconButton(
+                        tooltip: 'Đóng',
+                        constraints: const BoxConstraints(
+                          minWidth: 34,
+                          minHeight: 34,
+                        ),
+                        padding: EdgeInsets.zero,
+                        onPressed: () => Navigator.of(context).pop(),
+                        icon: Icon(
+                          CupertinoIcons.xmark_circle_fill,
+                          size: 22,
+                          color: T3Colors.inkMuted(context).withValues(alpha: 0.7),
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 4),
-                  IconButton(
-                    tooltip: 'Đóng',
-                    constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                    padding: EdgeInsets.zero,
-                    onPressed: () => Navigator.of(context).pop(),
-                    icon: Icon(
-                      CupertinoIcons.xmark,
-                      size: 16,
-                      color: T3Colors.inkSecondary(context),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Divider(height: 1, color: T3Colors.border(context)),
+                ),
 
-            // ── Tab Body ──────────────────────────────────────────────────
-            Flexible(
-              child: _activeTab == 0
-                  ? _buildControlTab(context, accent: accent, green: green, amber: amber, red: red, hostName: hostName)
-                  : _buildConfigTab(context, accent: accent, green: green, amber: amber, red: red),
+                // ── Tab Body ──────────────────────────────────────────────────
+                Flexible(
+                  child: _activeTab == 0
+                      ? _buildControlTab(
+                          context,
+                          accent: accent,
+                          green: green,
+                          amber: amber,
+                          red: red,
+                          hostName: hostName,
+                        )
+                      : _buildConfigTab(
+                          context,
+                          accent: accent,
+                          green: green,
+                          amber: amber,
+                          red: red,
+                        ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -776,21 +852,47 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
                   icon: CupertinoIcons.xmark_octagon_fill,
                   color: red,
                   text: _ctrl.errorMessage,
-                  trailing: _ctrl.isVoicePermissionError
-                      ? TextButton(
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (_ctrl.isVoicePermissionError)
+                        TextButton(
                           onPressed: () =>
                               unawaited(_ctrl.openVoiceSystemSettings()),
                           child: const Text('Mở Cài đặt Micro'),
-                        )
-                      : null,
+                        ),
+                      IconButton(
+                        tooltip: 'Ẩn thông báo lỗi',
+                        constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                        padding: EdgeInsets.zero,
+                        onPressed: _ctrl.clearError,
+                        icon: Icon(
+                          CupertinoIcons.xmark,
+                          size: 14,
+                          color: red.withValues(alpha: 0.85),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
                 const SizedBox(height: 12),
               ] else if (_ctrl.statusMessage.isNotEmpty) ...[
                 _buildBanner(
                   context,
-                  icon: CupertinoIcons.info_circle_fill,
+                  icon: CupertinoIcons.checkmark_circle_fill,
                   color: accent,
                   text: _ctrl.statusMessage,
+                  trailing: IconButton(
+                    tooltip: 'Ẩn thông báo',
+                    constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                    padding: EdgeInsets.zero,
+                    onPressed: _ctrl.clearStatusMessage,
+                    icon: Icon(
+                      CupertinoIcons.xmark,
+                      size: 14,
+                      color: T3Colors.inkMuted(context),
+                    ),
+                  ),
                 ),
                 const SizedBox(height: 12),
               ],
@@ -798,9 +900,9 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(flex: 11, child: preview),
-                    const SizedBox(width: 16),
-                    Expanded(flex: 12, child: controls),
+                    Expanded(flex: 13, child: preview),
+                    const SizedBox(width: 18),
+                    Expanded(flex: 11, child: controls),
                   ],
                 )
               else ...[
@@ -819,185 +921,368 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
     );
   }
 
+  void _openFullScreenPreview() {
+    final bytes = _ctrl.screenshotBytes;
+    if (bytes == null) return;
+    showDialog<void>(
+      context: context,
+      barrierColor: Colors.black87,
+      builder: (ctx) => Stack(
+        children: [
+          Positioned.fill(
+            child: InteractiveViewer(
+              minScale: 0.8,
+              maxScale: 4.5,
+              child: Center(
+                child: Image.memory(bytes, fit: BoxFit.contain),
+              ),
+            ),
+          ),
+          Positioned(
+            top: 20,
+            right: 20,
+            child: Material(
+              color: Colors.black54,
+              shape: const CircleBorder(),
+              child: IconButton(
+                tooltip: 'Đóng xem phóng to',
+                icon: const Icon(CupertinoIcons.xmark, color: Colors.white),
+                onPressed: () => Navigator.of(ctx).pop(),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildGlassStageBtn({
+    required IconData icon,
+    required String label,
+    bool busy = false,
+    VoidCallback? onTap,
+  }) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(9),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.13),
+          borderRadius: BorderRadius.circular(9),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (busy)
+              const SizedBox(
+                width: 12,
+                height: 12,
+                child: CircularProgressIndicator(strokeWidth: 1.6, color: Colors.white),
+              )
+            else
+              Icon(icon, size: 13.5, color: Colors.white),
+            const SizedBox(width: 5),
+            Text(
+              label,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: Colors.white,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildPreviewPane(BuildContext context, {required Color accent}) {
+    final green = T3Colors.greenOf(context);
+    final hasShot = _ctrl.screenshotBytes != null;
     final capTime = _ctrl.capturedAt != null
         ? '${_ctrl.capturedAt!.hour.toString().padLeft(2, '0')}:${_ctrl.capturedAt!.minute.toString().padLeft(2, '0')}:${_ctrl.capturedAt!.second.toString().padLeft(2, '0')}'
         : '';
 
     return Container(
-      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: T3Colors.canvas(context),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: T3Colors.border(context), width: 0.8),
+        color: const Color(0xFF0E131D),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: T3Colors.isDark(context)
+              ? const Color(0xFF2A3448)
+              : const Color(0xFF1F2737),
+          width: 1,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.14),
+            blurRadius: 20,
+            offset: const Offset(0, 6),
+          ),
+        ],
       ),
+      clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Icon(
-                CupertinoIcons.desktopcomputer,
-                size: 14,
-                color: T3Colors.inkSecondary(context),
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  _ctrl.appLabel.isNotEmpty
-                      ? 'Màn hình trực tiếp · ${_ctrl.appLabel}'
-                      : 'Màn hình trực tiếp',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                    color: T3Colors.ink(context),
+          // Dark Monitor Top Bezel
+          Container(
+            padding: const EdgeInsets.fromLTRB(14, 9, 10, 9),
+            color: const Color(0xFF151C2B),
+            child: Row(
+              children: [
+                Container(
+                  width: 7,
+                  height: 7,
+                  decoration: BoxDecoration(
+                    color: hasShot ? green : const Color(0xFF64748B),
+                    shape: BoxShape.circle,
                   ),
                 ),
-              ),
-              if (capTime.isNotEmpty)
-                Text(
-                  capTime,
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontFeatures: T3Colors.tabularDigits,
-                    color: T3Colors.inkMuted(context),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    _ctrl.appLabel.isNotEmpty
+                        ? 'Màn hình trực tiếp · ${_ctrl.appLabel}'
+                        : 'Màn hình trực tiếp',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFFE2E8F0),
+                    ),
                   ),
                 ),
-            ],
+                if (capTime.isNotEmpty) ...[
+                  Text(
+                    capTime,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontFeatures: T3Colors.tabularDigits,
+                      color: const Color(0xFF94A3B8),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                Tooltip(
+                  message: 'Kiểm tra quyền & môi trường Freefall (Doctor)',
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(999),
+                    onTap: _ctrl.runningDoctor
+                        ? null
+                        : () => unawaited(_ctrl.runDoctor()),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.09),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (_ctrl.runningDoctor)
+                            const SizedBox(
+                              width: 11,
+                              height: 11,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 1.6,
+                                color: Colors.white,
+                              ),
+                            )
+                          else
+                            const Icon(
+                              CupertinoIcons.checkmark_shield,
+                              size: 12.5,
+                              color: Color(0xFF93C5FD),
+                            ),
+                          const SizedBox(width: 4),
+                          const Text(
+                            'Chẩn đoán',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFFE2E8F0),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
-          const SizedBox(height: 10),
-          AspectRatio(
-            aspectRatio: 16 / 10,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(10),
-              child: Container(
-                decoration: BoxDecoration(
-                  color: T3Colors.surface(context),
-                  border: Border.all(color: T3Colors.border(context)),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: _ctrl.screenshotBytes != null
-                    ? Image.memory(
-                        _ctrl.screenshotBytes!,
-                        fit: BoxFit.contain,
-                        gaplessPlayback: true,
-                      )
-                    : Center(
+          // Monitor Canvas
+          GestureDetector(
+            onTap: hasShot ? _openFullScreenPreview : null,
+            child: AspectRatio(
+              aspectRatio: 16 / 10,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  if (hasShot)
+                    Image.memory(
+                      _ctrl.screenshotBytes!,
+                      fit: BoxFit.contain,
+                      gaplessPlayback: true,
+                    )
+                  else
+                    Container(
+                      decoration: const BoxDecoration(
+                        gradient: RadialGradient(
+                          center: Alignment(0, -0.1),
+                          radius: 1.1,
+                          colors: [
+                            Color(0xFF1A2234),
+                            Color(0xFF0E131D),
+                          ],
+                        ),
+                      ),
+                      child: Center(
                         child: Padding(
-                          padding: const EdgeInsets.all(18),
+                          padding: const EdgeInsets.all(20),
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Icon(
-                                CupertinoIcons.camera_viewfinder,
-                                size: 30,
-                                color: T3Colors.inkMuted(context),
+                              Container(
+                                width: 48,
+                                height: 48,
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.08),
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: Colors.white.withValues(alpha: 0.14),
+                                  ),
+                                ),
+                                child: const Icon(
+                                  CupertinoIcons.desktopcomputer,
+                                  size: 23,
+                                  color: Color(0xFFCBD5E1),
+                                ),
                               ),
-                              const SizedBox(height: 8),
-                              Text(
-                                'Bấm "Chụp màn hình" để Freefall quan sát ngay',
+                              const SizedBox(height: 10),
+                              const Text(
+                                'Xem trực tiếp màn hình máy tính',
                                 textAlign: TextAlign.center,
                                 style: TextStyle(
-                                  fontSize: 12.5,
-                                  color: T3Colors.inkSecondary(context),
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: Color(0xFFF1F5F9),
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              const Text(
+                                'Phím tắt: ⌘R / Ctrl+R để chụp nhanh',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: Color(0xFF94A3B8),
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              FilledButton.icon(
+                                style: FilledButton.styleFrom(
+                                  minimumSize: const Size(0, 36),
+                                  backgroundColor: Colors.white,
+                                  foregroundColor: const Color(0xFF0F172A),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 16,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                ),
+                                onPressed: _ctrl.observing
+                                    ? null
+                                    : () => unawaited(_ctrl.observeScreen()),
+                                icon: _ctrl.observing
+                                    ? const SizedBox(
+                                        width: 13,
+                                        height: 13,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 1.8,
+                                          color: Color(0xFF0F172A),
+                                        ),
+                                      )
+                                    : const Icon(
+                                        CupertinoIcons.camera_viewfinder,
+                                        size: 15,
+                                      ),
+                                label: Text(
+                                  _ctrl.observing
+                                      ? 'Đang chụp…'
+                                      : 'Chụp màn hình',
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
                                 ),
                               ),
                             ],
                           ),
                         ),
                       ),
+                    ),
+                  if (hasShot)
+                    Positioned(
+                      left: 10,
+                      right: 10,
+                      bottom: 10,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(13),
+                        child: BackdropFilter(
+                          filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF0F172A)
+                                  .withValues(alpha: 0.68),
+                              borderRadius: BorderRadius.circular(13),
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.16),
+                                width: 0.8,
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                _buildGlassStageBtn(
+                                  icon: CupertinoIcons.camera_viewfinder,
+                                  label: _ctrl.observing
+                                      ? 'Đang chụp…'
+                                      : 'Chụp lại',
+                                  busy: _ctrl.observing,
+                                  onTap: _ctrl.observing
+                                      ? null
+                                      : () => unawaited(_ctrl.observeScreen()),
+                                ),
+                                const SizedBox(width: 6),
+                                _buildGlassStageBtn(
+                                  icon: CupertinoIcons.paperclip,
+                                  label: 'Gửi vào Chat',
+                                  onTap: () => unawaited(_attachScreenshot()),
+                                ),
+                                const Spacer(),
+                                _buildGlassStageBtn(
+                                  icon: CupertinoIcons.zoom_in,
+                                  label: 'Phóng to',
+                                  onTap: _openFullScreenPreview,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
               ),
             ),
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size(0, 34),
-                    foregroundColor: T3Colors.ink(context),
-                    side: BorderSide(color: T3Colors.border(context)),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(9),
-                    ),
-                  ),
-                  onPressed: _ctrl.observing
-                      ? null
-                      : () => unawaited(_ctrl.observeScreen()),
-                  icon: _ctrl.observing
-                      ? const SizedBox(
-                          width: 13,
-                          height: 13,
-                          child: CircularProgressIndicator(strokeWidth: 1.8),
-                        )
-                      : Icon(
-                          CupertinoIcons.camera_viewfinder,
-                          size: 15,
-                          color: accent,
-                        ),
-                  label: Text(
-                    _ctrl.observing ? 'Đang chụp…' : 'Chụp màn hình',
-                    style: const TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size(0, 34),
-                  foregroundColor: T3Colors.ink(context),
-                  side: BorderSide(color: T3Colors.border(context)),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(9),
-                  ),
-                ),
-                onPressed: _ctrl.screenshotBytes != null
-                    ? () => unawaited(_attachScreenshot())
-                    : null,
-                icon: const Icon(CupertinoIcons.paperclip, size: 14),
-                label: const Text(
-                  'Gửi vào Chat',
-                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size(0, 32),
-                    foregroundColor: T3Colors.inkSecondary(context),
-                    side: BorderSide(color: T3Colors.border(context)),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(9),
-                    ),
-                  ),
-                  onPressed: _ctrl.runningDoctor
-                      ? null
-                      : () => unawaited(_ctrl.runDoctor()),
-                  icon: _ctrl.runningDoctor
-                      ? const SizedBox(
-                          width: 12,
-                          height: 12,
-                          child: CircularProgressIndicator(strokeWidth: 1.6),
-                        )
-                      : const Icon(CupertinoIcons.checkmark_seal, size: 14),
-                  label: const Text(
-                    'Kiểm tra quyền (Doctor)',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-                  ),
-                ),
-              ),
-            ],
           ),
         ],
       ),
@@ -1128,47 +1413,81 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
           const SizedBox(height: 10),
         ],
 
-        // 3. Command Input + Voice Mic
-        Text(
-          'RA LỆNH BẰNG CHỮ HOẶC GIỌNG NÓI',
-          style: TextStyle(
-            fontSize: 11,
-            fontWeight: FontWeight.w700,
-            letterSpacing: 0.4,
-            color: T3Colors.inkMuted(context),
-          ),
+        // 3. Command Input + Voice Mic (single clean border)
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'RA LỆNH BẰNG CHỮ HOẶC GIỌNG NÓI',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.4,
+                  color: T3Colors.inkMuted(context),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              '⌘↵ / Ctrl+↵',
+              style: TextStyle(fontSize: 10.5, color: T3Colors.inkMuted(context)),
+            ),
+          ],
         ),
         const SizedBox(height: 8),
         Container(
           decoration: BoxDecoration(
-            color: T3Colors.canvas(context),
-            borderRadius: BorderRadius.circular(12),
+            color: T3Colors.surface(context),
+            borderRadius: BorderRadius.circular(14),
             border: Border.all(color: T3Colors.border(context), width: 0.9),
           ),
-          padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+          padding: const EdgeInsets.fromLTRB(12, 6, 8, 6),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               Expanded(
-                child: TextField(
-                  controller: _promptCtrl,
-                  focusNode: _promptFocus,
-                  minLines: 2,
-                  maxLines: 4,
-                  textInputAction: TextInputAction.send,
-                  onSubmitted: (_) => unawaited(_runPrompt()),
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    color: T3Colors.ink(context),
-                  ),
-                  decoration: InputDecoration(
-                    isDense: true,
-                    border: InputBorder.none,
-                    hintText:
-                        'Ví dụ: Mở Microsoft Word, Mở Calculator, Xem màn hình đang mở gì…',
-                    hintStyle: TextStyle(
-                      fontSize: 13,
-                      color: T3Colors.inkMuted(context),
+                child: ValueListenableBuilder<TextEditingValue>(
+                  valueListenable: _promptCtrl,
+                  builder: (_, val, __) => TextField(
+                    controller: _promptCtrl,
+                    focusNode: _promptFocus,
+                    minLines: 2,
+                    maxLines: 4,
+                    textInputAction: TextInputAction.send,
+                    onSubmitted: (_) => unawaited(_runPrompt()),
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      color: T3Colors.ink(context),
+                    ),
+                    decoration: InputDecoration(
+                      isDense: true,
+                      filled: false,
+                      fillColor: Colors.transparent,
+                      border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                      hintText:
+                          'Ví dụ: Mở Telegram, Mở Calculator, Xem màn hình đang mở gì…',
+                      hintStyle: TextStyle(
+                        fontSize: 13,
+                        color: T3Colors.inkMuted(context),
+                      ),
+                      suffixIcon: val.text.isNotEmpty
+                          ? IconButton(
+                              tooltip: 'Xóa lệnh',
+                              constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                              padding: EdgeInsets.zero,
+                              onPressed: _promptCtrl.clear,
+                              icon: Icon(
+                                CupertinoIcons.xmark_circle_fill,
+                                size: 15,
+                                color: T3Colors.inkMuted(context),
+                              ),
+                            )
+                          : null,
+                      suffixIconConstraints: const BoxConstraints(minWidth: 28, minHeight: 28),
                     ),
                   ),
                 ),
@@ -1186,7 +1505,7 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
                         ? red.withValues(alpha: 0.18)
                         : T3Colors.activeWash(context),
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(9),
+                      borderRadius: BorderRadius.circular(10),
                     ),
                   ),
                   onPressed: () => unawaited(_ctrl.toggleVoiceListening()),
@@ -1200,34 +1519,40 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
             ],
           ),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
 
-        // 4. Primary Run & Destructive Emergency Stop
+        // 4. Primary Run & Context-Aware Emergency Stop
         Row(
           children: [
             Expanded(
               child: FilledButton.icon(
                 style: FilledButton.styleFrom(
-                  minimumSize: const Size(0, 38),
-                  backgroundColor: accent,
-                  foregroundColor: T3Colors.onAccent(context),
+                  minimumSize: const Size(0, 40),
+                  backgroundColor: _ctrl.mode == 'drive' ? amber : accent,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(11),
                   ),
                 ),
                 onPressed: (_ctrl.runningCommand || !_ctrl.installed)
                     ? null
                     : () => unawaited(_runPrompt()),
                 icon: _ctrl.runningCommand
-                    ? SizedBox(
+                    ? const SizedBox(
                         width: 14,
                         height: 14,
                         child: CircularProgressIndicator(
                           strokeWidth: 2,
-                          color: T3Colors.onAccent(context),
+                          color: Colors.white,
                         ),
                       )
-                    : const Icon(CupertinoIcons.play_fill, size: 14),
+                    : Icon(
+                        _ctrl.mode == 'drive'
+                            ? CupertinoIcons.bolt_fill
+                            : CupertinoIcons.play_fill,
+                        size: 14,
+                      ),
                 label: Text(
                   _ctrl.runningCommand
                       ? 'Đang gửi…'
@@ -1235,7 +1560,7 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
                           ? 'Dừng & chạy mới'
                           : 'Chạy Freefall'),
                   style: const TextStyle(
-                    fontSize: 13,
+                    fontSize: 13.5,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -1244,10 +1569,17 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
             const SizedBox(width: 8),
             OutlinedButton.icon(
               style: OutlinedButton.styleFrom(
-                minimumSize: const Size(0, 38),
-                foregroundColor: red,
-                backgroundColor: red.withValues(alpha: 0.08),
-                side: BorderSide(color: red.withValues(alpha: 0.42)),
+                minimumSize: const Size(0, 40),
+                foregroundColor:
+                    (_ctrl.hasRunningTasks || listening) ? red : T3Colors.inkSecondary(context),
+                backgroundColor: (_ctrl.hasRunningTasks || listening)
+                    ? red.withValues(alpha: 0.12)
+                    : T3Colors.surface(context),
+                side: BorderSide(
+                  color: (_ctrl.hasRunningTasks || listening)
+                      ? red.withValues(alpha: 0.45)
+                      : T3Colors.border(context),
+                ),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(10),
                 ),
@@ -1323,24 +1655,55 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
         ),
         const SizedBox(height: 6),
         Container(
-          constraints: const BoxConstraints(minHeight: 84, maxHeight: 170),
+          constraints: const BoxConstraints(minHeight: 84, maxHeight: 175),
           decoration: BoxDecoration(
-            color: T3Colors.canvas(context),
-            borderRadius: BorderRadius.circular(11),
+            color: T3Colors.surface(context),
+            borderRadius: BorderRadius.circular(13),
             border: Border.all(color: T3Colors.border(context), width: 0.75),
           ),
           child: _ctrl.tasks.isEmpty
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: Text(
-                      'Chưa có tác vụ nào. Hãy gõ lệnh hoặc bấm biểu tượng Micro để nói.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: T3Colors.inkMuted(context),
+              ? SingleChildScrollView(
+                  padding: const EdgeInsets.all(10),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: const [
+                          'Mô tả màn hình',
+                          'Mở Telegram',
+                          'Mở trình duyệt',
+                          'Mở Calculator',
+                        ].map((cmd) {
+                          return ActionChip(
+                            visualDensity: VisualDensity.compact,
+                            backgroundColor: T3Colors.canvas(context),
+                            side: BorderSide(color: T3Colors.border(context), width: 0.8),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            label: Text(
+                              cmd,
+                              style: TextStyle(fontSize: 11.5, color: T3Colors.ink(context)),
+                            ),
+                            onPressed: () {
+                              _promptCtrl.text = cmd;
+                              setState(() {});
+                            },
+                          );
+                        }).toList(),
                       ),
-                    ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'Chọn gợi ý nhanh, nhập lệnh phía trên hoặc bấm Micro để nói.',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: T3Colors.inkMuted(context),
+                        ),
+                      ),
+                    ],
                   ),
                 )
               : ListView.separated(
@@ -1497,6 +1860,13 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
               icon: CupertinoIcons.xmark_octagon_fill,
               color: red,
               text: _ctrl.errorMessage,
+              trailing: IconButton(
+                tooltip: 'Ẩn thông báo lỗi',
+                constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                padding: EdgeInsets.zero,
+                onPressed: _ctrl.clearError,
+                icon: Icon(CupertinoIcons.xmark, size: 14, color: red.withValues(alpha: 0.85)),
+              ),
             ),
             const SizedBox(height: 12),
           ] else if (_ctrl.statusMessage.isNotEmpty) ...[
@@ -1505,6 +1875,13 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
               icon: CupertinoIcons.checkmark_circle_fill,
               color: green,
               text: _ctrl.statusMessage,
+              trailing: IconButton(
+                tooltip: 'Ẩn thông báo',
+                constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                padding: EdgeInsets.zero,
+                onPressed: _ctrl.clearStatusMessage,
+                icon: Icon(CupertinoIcons.xmark, size: 14, color: T3Colors.inkMuted(context)),
+              ),
             ),
             const SizedBox(height: 12),
           ],

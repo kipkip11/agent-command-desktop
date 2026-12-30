@@ -46,6 +46,7 @@ class FreefallController extends ChangeNotifier {
   String _baseUrl = '';
   String _appLabel = '';
   String _errorMessage = '';
+  String _dismissedServerError = '';
   String _statusMessage = '';
   String _doctorOutput = '';
   Uint8List? _screenshotBytes;
@@ -91,6 +92,15 @@ class FreefallController extends ChangeNotifier {
   bool get backendRunning => _backendRunning;
   String get mode => _mode;
   String get providerSpec => _providerSpec;
+  String get displayModelLabel {
+    final raw = _providerSpec.trim();
+    if (raw.isEmpty) return 'Đang nạp…';
+    final colon = raw.indexOf(':');
+    if (colon >= 0 && colon + 1 < raw.length) {
+      return raw.substring(colon + 1).trim();
+    }
+    return raw;
+  }
   String get baseUrl => _baseUrl;
   String get appLabel => _appLabel;
   String get errorMessage => _errorMessage;
@@ -139,7 +149,15 @@ class FreefallController extends ChangeNotifier {
   }
 
   void clearError() {
+    if (_errorMessage.isNotEmpty) {
+      _dismissedServerError = _errorMessage;
+    }
     _errorMessage = '';
+    _notify();
+  }
+
+  void clearStatusMessage() {
+    _statusMessage = '';
     _notify();
   }
 
@@ -205,7 +223,9 @@ class FreefallController extends ChangeNotifier {
       _appLabel = (res['app_label'] ?? _appLabel).toString();
       _tasks = parsedTasks;
       final err = (res['last_error'] ?? '').toString().trim();
-      if (err.isNotEmpty && !silent) {
+      if (err.isEmpty) {
+        _dismissedServerError = '';
+      } else if (!silent && err != _dismissedServerError) {
         _errorMessage = err;
       }
       _syncPolling();
