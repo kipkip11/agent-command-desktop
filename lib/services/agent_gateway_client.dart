@@ -2152,6 +2152,7 @@ class AgentGatewayClient {
     String? provider,
     String? decider,
     bool replaceActive = false,
+    bool fromVoice = false,
   }) async {
     return _postJson(
       '/v1/studio/freefall/run',
@@ -2162,8 +2163,47 @@ class AgentGatewayClient {
         if (provider != null && provider.isNotEmpty) 'provider': provider,
         if (decider != null && decider.isNotEmpty) 'decider': decider,
         if (replaceActive) 'replace_active': true,
+        if (fromVoice) 'from_voice': true,
       },
       timeout: const Duration(seconds: 35),
+    );
+  }
+
+  Future<Map<String, dynamic>> fetchFreefallMemory() async {
+    return _getJson('/v1/studio/freefall/memory');
+  }
+
+  Future<Map<String, dynamic>> addFreefallAppNote({
+    required String app,
+    required String note,
+  }) async {
+    return _postJson(
+      '/v1/studio/freefall/memory/app-note',
+      body: {'app': app, 'note': note},
+      timeout: const Duration(seconds: 12),
+    );
+  }
+
+  Future<Map<String, dynamic>> deleteFreefallAppNote({
+    required String app,
+    required int index,
+  }) async {
+    final qApp = Uri.encodeQueryComponent(app);
+    return _deleteJson('/v1/studio/freefall/memory/app-note?app=$qApp&index=$index');
+  }
+
+  Future<Map<String, dynamic>> deleteFreefallEpisode(String episodeId) async {
+    final enc = Uri.encodeComponent(episodeId);
+    return _deleteJson('/v1/studio/freefall/memory/episode/$enc');
+  }
+
+  Future<Map<String, dynamic>> clearFreefallMemory({
+    bool includeAppNotes = false,
+  }) async {
+    return _postJson(
+      '/v1/studio/freefall/memory/clear',
+      body: {'include_app_notes': includeAppNotes},
+      timeout: const Duration(seconds: 12),
     );
   }
 

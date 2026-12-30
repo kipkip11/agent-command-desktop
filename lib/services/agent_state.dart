@@ -4126,6 +4126,7 @@ class AgentState extends ChangeNotifier {
     String? provider,
     String? decider,
     bool replaceActive = false,
+    bool fromVoice = false,
   }) =>
       _client.runFreefallTask(
         text: text,
@@ -4134,7 +4135,31 @@ class AgentState extends ChangeNotifier {
         provider: provider,
         decider: decider,
         replaceActive: replaceActive,
+        fromVoice: fromVoice,
       );
+
+  Future<Map<String, dynamic>> fetchFreefallMemory() =>
+      _client.fetchFreefallMemory();
+
+  Future<Map<String, dynamic>> addFreefallAppNote({
+    required String app,
+    required String note,
+  }) =>
+      _client.addFreefallAppNote(app: app, note: note);
+
+  Future<Map<String, dynamic>> deleteFreefallAppNote({
+    required String app,
+    required int index,
+  }) =>
+      _client.deleteFreefallAppNote(app: app, index: index);
+
+  Future<Map<String, dynamic>> deleteFreefallEpisode(String episodeId) =>
+      _client.deleteFreefallEpisode(episodeId);
+
+  Future<Map<String, dynamic>> clearFreefallMemory({
+    bool includeAppNotes = false,
+  }) =>
+      _client.clearFreefallMemory(includeAppNotes: includeAppNotes);
 
   Future<Map<String, dynamic>> stopFreefall({bool force = false}) =>
       _client.stopFreefall(force: force);

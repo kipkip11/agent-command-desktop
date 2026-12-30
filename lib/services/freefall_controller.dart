@@ -60,6 +60,11 @@ class FreefallController extends ChangeNotifier {
   List<String> _fetchedModels = const [];
   Map<String, dynamic>? _testResult;
 
+  // Memory & AppNotes state
+  bool _loadingMemory = false;
+  Map<String, List<String>> _appNotes = const {};
+  List<Map<String, dynamic>> _episodes = const [];
+
   // Voice & Background HUD state
   bool _backgroundMode = false;
   bool _voiceAutoRun = true;
@@ -68,6 +73,7 @@ class FreefallController extends ChangeNotifier {
   String _liveTranscript = '';
   String _lastTranscriptSeen = '';
   bool _voiceSessionActive = false;
+  bool _lastCommandFromVoice = false;
   int _lastAnnouncedTaskId = 0;
 
   Timer? _pollTimer;
@@ -115,6 +121,11 @@ class FreefallController extends ChangeNotifier {
   List<Map<String, dynamic>> get availableProviders => _availableProviders;
   List<String> get fetchedModels => _fetchedModels;
   Map<String, dynamic>? get testResult => _testResult;
+  bool get loadingMemory => _loadingMemory;
+  Map<String, List<String>> get appNotes => _appNotes;
+  List<Map<String, dynamic>> get episodes => _episodes;
+  int get totalAppNotesCount =>
+      _appNotes.values.fold<int>(0, (sum, list) => sum + list.length);
 
   bool get backgroundMode => _backgroundMode;
   bool get voiceAutoRun => _voiceAutoRun;
@@ -179,6 +190,7 @@ class FreefallController extends ChangeNotifier {
     await Future.wait([
       loadStatus(silent: false),
       loadConfig(silent: true),
+      loadMemory(silent: true),
     ]);
   }
 
@@ -267,15 +279,19 @@ class FreefallController extends ChangeNotifier {
     }
     _notify();
 
-    if (_backgroundMode && _voiceSpeakReplies && !_disposed) {
+    if ((_backgroundMode || _lastCommandFromVoice) && _voiceSpeakReplies && !_disposed) {
+      _lastCommandFromVoice = false;
+      final cleanNote = summary.replaceFirst(RegExp(r'^\[Fast-Path\]\s*'), '').trim();
       final spoken = (st == 'done' || st == 'completed')
-          ? (summary.isNotEmpty && summary.length <= 160
-              ? 'Đã xong. $summary'
+          ? (cleanNote.isNotEmpty && cleanNote.length <= 160
+              ? cleanNote
               : 'Freefall đã thực hiện xong yêu cầu.')
           : 'Freefall gặp lỗi khi thực hiện yêu cầu.';
-      try {
-        await _voice.speak(spoken, localeId: _voiceLocale);
-      } catch (_) {}
+      await _speakExpressiveReply(spoken);
+    }
+
+    if (st == 'done' || st == 'completed') {
+      unawaited(loadMemory(silent: true));
     }
 
     if (_backgroundMode && !_disposed && !isListening && !hasRunningTasks) {
@@ -283,6 +299,133 @@ class FreefallController extends ChangeNotifier {
       if (_backgroundMode && !_disposed && !isListening && !hasRunningTasks) {
         await startVoiceListening();
       }
+    }
+  }
+
+  Future<void> previewVoice() async {
+    await _speakExpressiveReply(
+      'Xin chào, Freefall đã sẵn sàng dùng giọng VieNeu TTS Rust 48 kilohertz.',
+    );
+  }
+
+  Future<void> _speakExpressiveReply(String text) async {
+    final trimmed = text.trim();
+    if (_disposed || trimmed.isEmpty) return;
+    try {
+      await _voice.speakExpressive(
+        trimmed,
+        voiceId: state.selectedTtsVoiceId,
+        localeId: _voiceLocale,
+        synthesizeRemote: (t, v, l) => state.synthesizeSpeech(
+          text: t,
+          voice: v,
+          locale: l,
+        ),
+      );
+    } catch (_) {
+      try {
+        await _voice.speak(trimmed, localeId: _voiceLocale);
+      } catch (_) {}
+    }
+  }
+
+  Future<void> loadMemory({bool silent = false}) async {
+    if (_disposed || !state.isConnected) return;
+    if (!silent) {
+      _loadingMemory = true;
+      _notify();
+    }
+    try {
+      final res = await state.fetchFreefallMemory();
+      if (_disposed) return;
+      _applyMemoryResponse(res);
+    } catch (_) {
+      // Older gateway may not yet expose /v1/studio/freefall/memory
+    } finally {
+      _loadingMemory = false;
+      _notify();
+    }
+  }
+
+  void _applyMemoryResponse(Map<String, dynamic> res) {
+    final rawNotes = res['app_notes'];
+    final parsedNotes = <String, List<String>>{};
+    if (rawNotes is Map) {
+      for (final entry in rawNotes.entries) {
+        final k = entry.key.toString().trim();
+        if (k.isEmpty) continue;
+        final v = entry.value;
+        if (v is List) {
+          final lines = v.map((e) => e.toString().trim()).where((e) => e.isNotEmpty).toList();
+          if (lines.isNotEmpty) parsedNotes[k] = lines;
+        }
+      }
+    }
+    final rawEps = res['episodes'];
+    final parsedEps = rawEps is List
+        ? rawEps.whereType<Map>().map((e) => e.cast<String, dynamic>()).toList()
+        : const <Map<String, dynamic>>[];
+    _appNotes = parsedNotes;
+    _episodes = parsedEps;
+  }
+
+  Future<bool> addAppNote(String app, String note) async {
+    if (_disposed || !state.isConnected) return false;
+    try {
+      final res = await state.addFreefallAppNote(app: app.trim(), note: note.trim());
+      if (_disposed) return false;
+      _applyMemoryResponse(res);
+      _statusMessage = 'Đã lưu quy tắc cho $app';
+      _notify();
+      return true;
+    } catch (e) {
+      if (_disposed) return false;
+      _errorMessage = _friendlyError(e);
+      _notify();
+      return false;
+    }
+  }
+
+  Future<void> deleteAppNote(String app, int index) async {
+    if (_disposed || !state.isConnected) return;
+    try {
+      final res = await state.deleteFreefallAppNote(app: app, index: index);
+      if (_disposed) return;
+      _applyMemoryResponse(res);
+      _notify();
+    } catch (e) {
+      if (_disposed) return;
+      _errorMessage = _friendlyError(e);
+      _notify();
+    }
+  }
+
+  Future<void> deleteEpisode(String episodeId) async {
+    if (_disposed || !state.isConnected) return;
+    try {
+      final res = await state.deleteFreefallEpisode(episodeId);
+      if (_disposed) return;
+      _applyMemoryResponse(res);
+      _notify();
+    } catch (e) {
+      if (_disposed) return;
+      _errorMessage = _friendlyError(e);
+      _notify();
+    }
+  }
+
+  Future<void> clearMemory({bool includeAppNotes = false}) async {
+    if (_disposed || !state.isConnected) return;
+    try {
+      final res = await state.clearFreefallMemory(includeAppNotes: includeAppNotes);
+      if (_disposed) return;
+      _applyMemoryResponse(res);
+      _statusMessage = 'Đã dọn trí nhớ kinh nghiệm Freefall';
+      _notify();
+    } catch (e) {
+      if (_disposed) return;
+      _errorMessage = _friendlyError(e);
+      _notify();
     }
   }
 
@@ -499,6 +642,7 @@ class FreefallController extends ChangeNotifier {
     required String text,
     List<String>? lines,
     bool replaceActive = false,
+    bool fromVoice = false,
   }) async {
     if (_runningCommand || !state.isConnected) return false;
     final cleanText = text.trim();
@@ -508,6 +652,7 @@ class FreefallController extends ChangeNotifier {
       return false;
     }
     final shouldReplace = replaceActive || hasRunningTasks;
+    _lastCommandFromVoice = fromVoice;
     _runningCommand = true;
     _errorMessage = '';
     _statusMessage = lines != null
@@ -522,17 +667,42 @@ class FreefallController extends ChangeNotifier {
         lines: lines,
         mode: _mode,
         replaceActive: shouldReplace,
+        fromVoice: fromVoice,
       );
       if (_disposed) return false;
       final result = res['result'];
+      final isFastPath = res['fast_path'] == true;
       _active = res['active'] == true;
       _backendRunning = res['running'] == true;
       _mode = (res['mode'] ?? _mode).toString();
       if ((res['provider_spec'] ?? '').toString().isNotEmpty) {
         _providerSpec = res['provider_spec'].toString();
       }
+      final shownText = (res['normalized_text'] ?? cleanText).toString();
+      if (isFastPath && result is Map) {
+        final rawNotes = result['notes'];
+        final fpSummary = rawNotes is List && rawNotes.isNotEmpty
+            ? rawNotes.last.toString().replaceFirst(RegExp(r'^\[Fast-Path\]\s*'), '').trim()
+            : 'Đã thực hiện xong: $shownText';
+        _statusMessage = '⚡ $fpSummary';
+        _runningCommand = false;
+        _notify();
+        await loadStatus(silent: true);
+        unawaited(loadMemory(silent: true));
+        if ((_backgroundMode || fromVoice) && _voiceSpeakReplies && !_disposed) {
+          _lastCommandFromVoice = false;
+          await _speakExpressiveReply(fpSummary);
+        }
+        if (_backgroundMode && !_disposed && !isListening && !hasRunningTasks) {
+          await Future<void>.delayed(const Duration(milliseconds: 350));
+          if (_backgroundMode && !_disposed && !isListening && !hasRunningTasks) {
+            await startVoiceListening();
+          }
+        }
+        return true;
+      }
       _statusMessage = result is Map && (result['task_id'] ?? result['id']) != null
-          ? 'Đang thực thi #${result['task_id'] ?? result['id']}: $cleanText'
+          ? 'Đang thực thi #${result['task_id'] ?? result['id']}: $shownText'
           : 'Freefall đã nhận lệnh thành công';
       _runningCommand = false;
       _notify();
@@ -541,6 +711,7 @@ class FreefallController extends ChangeNotifier {
     } catch (e) {
       if (_disposed) return false;
       _runningCommand = false;
+      _lastCommandFromVoice = false;
       _statusMessage = '';
       _errorMessage = _friendlyError(e);
       _notify();
@@ -744,7 +915,7 @@ class FreefallController extends ChangeNotifier {
       await emergencyStop(force: false);
       return;
     }
-    await runCommand(text: spoken, replaceActive: true);
+    await runCommand(text: spoken, replaceActive: true, fromVoice: true);
   }
 
   String _friendlyError(Object err) {

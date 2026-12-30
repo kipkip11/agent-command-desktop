@@ -290,6 +290,8 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
   final TextEditingController _baseUrlCtrl = TextEditingController();
   final TextEditingController _modelCtrl = TextEditingController();
   final TextEditingController _apiKeyCtrl = TextEditingController();
+  final TextEditingController _noteAppCtrl = TextEditingController();
+  final TextEditingController _noteTextCtrl = TextEditingController();
 
   FreefallController? _ownedController;
   FreefallController get _ctrl =>
@@ -304,6 +306,8 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
   String _voiceLocale = AgentVoiceService.localeVi;
   int _maxTurns = 10;
   bool _disableTapOnMacos = true;
+  bool _fastPathEnabled = true;
+  bool _memoryEnabled = true;
   bool _voiceAutoRun = true;
   bool _voiceSpeakReplies = true;
 
@@ -332,6 +336,8 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
     _baseUrlCtrl.dispose();
     _modelCtrl.dispose();
     _apiKeyCtrl.dispose();
+    _noteAppCtrl.dispose();
+    _noteTextCtrl.dispose();
     super.dispose();
   }
 
@@ -366,6 +372,8 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
     _captureBackend = (cfg['capture_backend'] ?? 'mss').toString();
     _maxTurns = int.tryParse((cfg['max_turns'] ?? '10').toString()) ?? 10;
     _disableTapOnMacos = cfg['disable_tap_on_macos'] != false;
+    _fastPathEnabled = cfg['fast_path_enabled'] != false;
+    _memoryEnabled = cfg['memory_enabled'] != false;
     _voiceLocale = (cfg['voice_locale'] ?? AgentVoiceService.localeVi).toString();
     _voiceAutoRun = cfg['voice_auto_run'] != false;
     _voiceSpeakReplies = cfg['voice_speak_replies'] != false;
@@ -392,6 +400,8 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
       'capture_backend': _captureBackend,
       'max_turns': _maxTurns,
       'disable_tap_on_macos': _disableTapOnMacos,
+      'fast_path_enabled': _fastPathEnabled,
+      'memory_enabled': _memoryEnabled,
       'voice_locale': _voiceLocale,
       'voice_auto_run': _voiceAutoRun,
       'voice_speak_replies': _voiceSpeakReplies,
@@ -2163,11 +2173,85 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
                     dense: true,
                     contentPadding: EdgeInsets.zero,
                     title: Text(
-                      'Đọc xác nhận bằng giọng nói (TTS) khi chạy nền',
+                      'Đọc xác nhận bằng giọng VieNeu-TTS-Rust (48 kHz)',
                       style: TextStyle(fontSize: 13, color: T3Colors.ink(context)),
                     ),
                     value: _voiceSpeakReplies,
                     onChanged: (v) => setState(() => _voiceSpeakReplies = v),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6, bottom: 8),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: DropdownButtonFormField<String>(
+                            key: ValueKey('desk_ff_voice_${widget.state.selectedTtsVoiceId}'),
+                            initialValue: kDefaultExpressiveVoices.any(
+                                    (v) => v.id == widget.state.selectedTtsVoiceId)
+                                ? widget.state.selectedTtsVoiceId
+                                : kDefaultExpressiveVoices.first.id,
+                            isExpanded: true,
+                            decoration: _inputDeco(context, 'Giọng đọc phản hồi (VieNeu-TTS-Rust)'),
+                            items: kDefaultExpressiveVoices
+                                .map(
+                                  (v) => DropdownMenuItem<String>(
+                                    value: v.id,
+                                    child: Text(
+                                      '${v.name} · ${v.subtitle}',
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(fontSize: 12.5),
+                                    ),
+                                  ),
+                                )
+                                .toList(),
+                            onChanged: (val) {
+                              if (val == null) return;
+                              unawaited(widget.state.selectTtsVoice(val));
+                              setState(() {});
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(0, 42),
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                          onPressed: _ctrl.isSpeaking ? null : () => unawaited(_ctrl.previewVoice()),
+                          icon: Icon(
+                            _ctrl.isSpeaking ? CupertinoIcons.speaker_2_fill : CupertinoIcons.play_fill,
+                            size: 13,
+                            color: accent,
+                          ),
+                          label: const Text('Nghe thử', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                        ),
+                      ],
+                    ),
+                  ),
+                  SwitchListTile.adaptive(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      'Fast-Path < 1 giây cho lệnh mở app & điều khiển âm thanh',
+                      style: TextStyle(fontSize: 13, color: T3Colors.ink(context)),
+                    ),
+                    subtitle: Text(
+                      'Thực thi ngay không cần chờ Vision LLM (Mở Telegram/TikTok/Facebook, bật/tắt tiếng)',
+                      style: TextStyle(fontSize: 11.5, color: T3Colors.inkMuted(context)),
+                    ),
+                    value: _fastPathEnabled,
+                    onChanged: (v) => setState(() => _fastPathEnabled = v),
+                  ),
+                  SwitchListTile.adaptive(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      'Trí nhớ Freefall (Tự học & gợi ý kinh nghiệm cũ)',
+                      style: TextStyle(fontSize: 13, color: T3Colors.ink(context)),
+                    ),
+                    value: _memoryEnabled,
+                    onChanged: (v) => setState(() => _memoryEnabled = v),
                   ),
                   SwitchListTile.adaptive(
                     dense: true,
@@ -2185,6 +2269,145 @@ class _FreefallControlDialogState extends State<_FreefallControlDialog> {
                   ),
                 ],
               ),
+            ),
+          ),
+          const SizedBox(height: 14),
+
+          // Memory & Per-App Notes card
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: T3Colors.surface(context),
+              borderRadius: BorderRadius.circular(13),
+              border: Border.all(color: T3Colors.border(context), width: 0.75),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Icon(CupertinoIcons.book_fill, size: 15, color: accent),
+                    const SizedBox(width: 7),
+                    Text(
+                      'TRÍ NHỚ & QUY TẮC ỨNG DỤNG (${_ctrl.totalAppNotesCount} quy tắc · ${_ctrl.episodes.length} kinh nghiệm)',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.4,
+                        color: T3Colors.inkSecondary(context),
+                      ),
+                    ),
+                    const Spacer(),
+                    if (_ctrl.episodes.isNotEmpty)
+                      TextButton(
+                        onPressed: () => unawaited(_ctrl.clearMemory()),
+                        child: Text('Xóa kinh nghiệm', style: TextStyle(fontSize: 11.5, color: red)),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    SizedBox(
+                      width: 140,
+                      child: TextField(
+                        controller: _noteAppCtrl,
+                        decoration: _inputDeco(context, 'Tên ứng dụng'),
+                        style: TextStyle(fontSize: 12.5, color: T3Colors.ink(context)),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: _noteTextCtrl,
+                        decoration: _inputDeco(context, 'Quy tắc riêng (vd: Bấm phím M để bật/tắt âm thanh)'),
+                        style: TextStyle(fontSize: 12.5, color: T3Colors.ink(context)),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(0, 42),
+                        backgroundColor: accent,
+                        foregroundColor: T3Colors.onAccent(context),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                      onPressed: () async {
+                        final app = _noteAppCtrl.text.trim();
+                        final note = _noteTextCtrl.text.trim();
+                        if (app.isEmpty || note.isEmpty) return;
+                        final ok = await _ctrl.addAppNote(app, note);
+                        if (ok && mounted) _noteTextCtrl.clear();
+                      },
+                      icon: const Icon(CupertinoIcons.add, size: 15),
+                      label: const Text('Thêm', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+                    ),
+                  ],
+                ),
+                if (_ctrl.appNotes.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  for (final entry in _ctrl.appNotes.entries)
+                    for (var idx = 0; idx < entry.value.length; idx++)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 5),
+                        child: Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: accent.withValues(alpha: 0.13),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                entry.key,
+                                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: accent),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                entry.value[idx],
+                                style: TextStyle(fontSize: 12, color: T3Colors.ink(context)),
+                              ),
+                            ),
+                            IconButton(
+                              constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                              padding: EdgeInsets.zero,
+                              onPressed: () => unawaited(_ctrl.deleteAppNote(entry.key, idx)),
+                              icon: Icon(CupertinoIcons.trash, size: 13, color: red.withValues(alpha: 0.8)),
+                            ),
+                          ],
+                        ),
+                      ),
+                ],
+                if (_ctrl.episodes.isNotEmpty) ...[
+                  Divider(height: 16, color: T3Colors.border(context)),
+                  for (final ep in _ctrl.episodes.take(5))
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 5),
+                      child: Row(
+                        children: [
+                          Icon(CupertinoIcons.sparkles, size: 13, color: green),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              '${ep['intent']} → ${ep['lesson']}',
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 12, color: T3Colors.ink(context)),
+                            ),
+                          ),
+                          IconButton(
+                            constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
+                            padding: EdgeInsets.zero,
+                            onPressed: () => unawaited(_ctrl.deleteEpisode((ep['id'] ?? '').toString())),
+                            icon: Icon(CupertinoIcons.xmark, size: 12, color: T3Colors.inkMuted(context)),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ],
             ),
           ),
           const SizedBox(height: 14),
