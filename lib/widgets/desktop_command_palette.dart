@@ -9,6 +9,7 @@ import '../core/desktop_preferences.dart';
 import '../services/agent_state.dart';
 import 'account_auth_sheet.dart';
 import 'fleet_clusters_sheet.dart';
+import 'freefall_control_sheet.dart';
 import 'group_war_room_sheet.dart';
 import 'machine_picker_sheet.dart';
 import 'model_quota_sheet.dart';
@@ -143,6 +144,14 @@ class _DesktopCommandPaletteDialogState
         shortcut: '${mod}N',
         accentColor: accent,
         onRun: widget.onNewThread,
+      ),
+      _PaletteAction(
+        section: 'LỆNH NHANH',
+        title: 'Mở Freefall (Điều khiển màn hình & Giọng nói)',
+        subtitle: 'Chụp màn hình trực tiếp, chế độ Dry-run / Guide / Drive & nút Dừng khẩn cấp',
+        icon: CupertinoIcons.viewfinder,
+        accentColor: accent,
+        onRun: () => showFreefallControlSheet(hostCtx, state: st),
       ),
       _PaletteAction(
         section: 'LỆNH NHANH',

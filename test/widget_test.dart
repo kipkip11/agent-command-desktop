@@ -109,7 +109,18 @@ HOST_DISPLAY_NAME="Mac mini Pro"
         expect(find.text('Hermes'), findsOneWidget);
         expect(find.text('DSH'), findsOneWidget);
         expect(find.text('AI-OS Tự động'), findsOneWidget);
+        expect(find.byKey(const ValueKey('freefall_header_button')), findsOneWidget);
         expect(find.text('Ngữ cảnh'), findsNothing);
+        expect(tester.takeException(), isNull);
+
+        // Tap Freefall button and confirm the Freefall Control Sheet opens cleanly
+        await tester.tap(find.byKey(const ValueKey('freefall_header_button')));
+        await tester.pumpAndSettle();
+        expect(find.text('Freefall · Điều khiển màn hình'), findsWidgets);
+        expect(find.text('Chạy Freefall'), findsOneWidget);
+        expect(find.text('Dừng khẩn cấp'), findsOneWidget);
+        await tester.tap(find.byTooltip('Đóng'));
+        await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
 
         // Open "+ Mới" Studio popover menu and verify crisp structured tiles

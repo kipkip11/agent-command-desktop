@@ -2121,6 +2121,66 @@ class AgentGatewayClient {
     return _postJson('/v1/aios/backups', body: const {});
   }
 
+  // --- Freefall Voice & Screen Controller ---
+
+  Future<Map<String, dynamic>> fetchFreefallStatus({
+    bool refresh = true,
+  }) async {
+    return _getJson('/v1/studio/freefall/status?refresh=$refresh');
+  }
+
+  Future<Map<String, dynamic>> observeFreefall() async {
+    return _postJson(
+      '/v1/studio/freefall/observe',
+      body: const {},
+      timeout: const Duration(seconds: 25),
+    );
+  }
+
+  Future<Map<String, dynamic>> setFreefallMode(String mode) async {
+    return _postJson(
+      '/v1/studio/freefall/mode',
+      body: {'mode': mode},
+      timeout: const Duration(seconds: 15),
+    );
+  }
+
+  Future<Map<String, dynamic>> runFreefallTask({
+    String text = '',
+    List<String>? lines,
+    String? mode,
+    String? provider,
+    String? decider,
+  }) async {
+    return _postJson(
+      '/v1/studio/freefall/run',
+      body: {
+        if (text.trim().isNotEmpty) 'text': text.trim(),
+        if (lines != null && lines.isNotEmpty) 'lines': lines,
+        if (mode != null && mode.isNotEmpty) 'mode': mode,
+        if (provider != null && provider.isNotEmpty) 'provider': provider,
+        if (decider != null && decider.isNotEmpty) 'decider': decider,
+      },
+      timeout: const Duration(seconds: 35),
+    );
+  }
+
+  Future<Map<String, dynamic>> stopFreefall({bool force = false}) async {
+    return _postJson(
+      '/v1/studio/freefall/stop',
+      body: {'force': force},
+      timeout: const Duration(seconds: 12),
+    );
+  }
+
+  Future<Map<String, dynamic>> runFreefallDoctor() async {
+    return _postJson(
+      '/v1/studio/freefall/doctor',
+      body: const {},
+      timeout: const Duration(seconds: 25),
+    );
+  }
+
   void dispose() {
     _http.close();
   }

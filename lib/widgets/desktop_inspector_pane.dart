@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import '../services/agent_state.dart';
 import 'browser_live_panel.dart';
 import 'fleet_clusters_sheet.dart';
+import 'freefall_control_sheet.dart';
 import 'group_war_room_sheet.dart';
 import 'machine_picker_sheet.dart';
 import 'model_quota_sheet.dart';
@@ -586,6 +587,17 @@ class _DesktopInspectorPaneState extends State<DesktopInspectorPane> {
                   title: 'CÔNG CỤ STUDIO',
                   child: Column(
                     children: [
+                      _StudioQuickRow(
+                        icon: CupertinoIcons.viewfinder,
+                        color: T3Colors.accentSecondary(context),
+                        title: 'Freefall · Màn hình & Voice',
+                        subtitle: 'Quan sát, chỉ dẫn & điều khiển desktop an toàn',
+                        onTap: () => showFreefallControlSheet(
+                          context,
+                          state: state,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
                       _StudioQuickRow(
                         icon: CupertinoIcons.waveform_circle_fill,
                         color: accent,

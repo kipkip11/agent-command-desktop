@@ -4055,6 +4055,37 @@ class AgentState extends ChangeNotifier {
   Future<Map<String, dynamic>> auditHqAgentSecurity() =>
       _client.auditHqAgentSecurity();
 
+  // --- Freefall Voice & Screen Controller ---
+
+  Future<Map<String, dynamic>> fetchFreefallStatus({bool refresh = true}) =>
+      _client.fetchFreefallStatus(refresh: refresh);
+
+  Future<Map<String, dynamic>> observeFreefall() => _client.observeFreefall();
+
+  Future<Map<String, dynamic>> setFreefallMode(String mode) =>
+      _client.setFreefallMode(mode);
+
+  Future<Map<String, dynamic>> runFreefallTask({
+    String text = '',
+    List<String>? lines,
+    String? mode,
+    String? provider,
+    String? decider,
+  }) =>
+      _client.runFreefallTask(
+        text: text,
+        lines: lines,
+        mode: mode,
+        provider: provider,
+        decider: decider,
+      );
+
+  Future<Map<String, dynamic>> stopFreefall({bool force = false}) =>
+      _client.stopFreefall(force: force);
+
+  Future<Map<String, dynamic>> runFreefallDoctor() =>
+      _client.runFreefallDoctor();
+
   Future<void> syncOnResume() async {
     if (_disposed || !_isConnected || _token.isEmpty) return;
     final now = DateTime.now();

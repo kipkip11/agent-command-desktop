@@ -9,6 +9,7 @@ import '../models/agent_models.dart';
 import '../services/agent_state.dart';
 import '../widgets/agent_switcher_popover.dart';
 import '../widgets/chat_timeline.dart';
+import '../widgets/freefall_control_sheet.dart';
 import '../widgets/group_war_room_sheet.dart';
 import '../widgets/machine_picker_sheet.dart';
 import '../widgets/new_session_sheet.dart';
@@ -512,6 +513,46 @@ class _ThreadScreenState extends State<ThreadScreen> {
                 color: T3Colors.inkSecondary(context),
               ),
             ),
+          Tooltip(
+            message: 'Mở Freefall · Quan sát & điều khiển màn hình bằng AI',
+            child: InkWell(
+              key: const ValueKey('freefall_header_button'),
+              borderRadius: BorderRadius.circular(9),
+              onTap: () => showFreefallControlSheet(context, state: st),
+              child: Container(
+                height: 32,
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                decoration: BoxDecoration(
+                  color: T3Colors.elevated(context),
+                  borderRadius: BorderRadius.circular(9),
+                  border: Border.all(
+                    color: T3Colors.border(context),
+                    width: 0.75,
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      CupertinoIcons.viewfinder,
+                      size: 14.5,
+                      color: T3Colors.accent(context),
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      'Freefall',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: T3Colors.ink(context),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 4),
           IconButton(
             tooltip: 'Hội thoại giọng nói 2 chiều với AI',
             visualDensity: VisualDensity.compact,
@@ -652,6 +693,13 @@ class _ThreadScreenState extends State<ThreadScreen> {
         onTap: () => _sendQuickPrompt(
           'Chạy toàn bộ unit test và chỉ ra lỗi nếu có',
         ),
+      ),
+      (
+        icon: CupertinoIcons.viewfinder,
+        color: T3Colors.accentSecondary(context),
+        title: 'Freefall · Điều khiển màn hình',
+        desc: 'Chụp màn hình live, chỉ dẫn trực quan hoặc ra lệnh bằng giọng nói',
+        onTap: () => showFreefallControlSheet(context, state: st),
       ),
       (
         icon: CupertinoIcons.waveform_circle_fill,

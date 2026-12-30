@@ -19,6 +19,7 @@ import '../widgets/desktop_inspector_pane.dart';
 import '../widgets/desktop_pairing_dialog.dart';
 import '../widgets/desktop_update_banner.dart';
 import '../widgets/fleet_clusters_sheet.dart';
+import '../widgets/freefall_control_sheet.dart';
 import '../widgets/machine_picker_sheet.dart';
 import '../widgets/model_quota_sheet.dart';
 import '../widgets/new_session_sheet.dart';
@@ -422,6 +423,10 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
               label: 'Lịch trình (Routines tự động)',
               onSelected: () =>
                   setState(() => _section = _DesktopNavSection.schedules),
+            ),
+            PlatformMenuItem(
+              label: 'Freefall · Điều khiển màn hình…',
+              onSelected: () => showFreefallControlSheet(context, state: st),
             ),
             PlatformMenuItem(
               label: 'Hội thoại giọng nói với AI…',
