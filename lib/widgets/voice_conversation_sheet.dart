@@ -58,6 +58,8 @@ class VoiceConversationSheet extends StatefulWidget {
 class _VoiceConversationSheetState extends State<VoiceConversationSheet> {
   AgentVoiceConversationController? _ownedController;
   final ScrollController _transcriptScroll = ScrollController();
+  final TextEditingController _quickTextCtrl = TextEditingController();
+  bool _showQuickInput = false;
   int _lastTurnCount = 0;
 
   AgentVoiceConversationController get _ctrl =>
@@ -84,6 +86,7 @@ class _VoiceConversationSheetState extends State<VoiceConversationSheet> {
   void dispose() {
     _ctrl.removeListener(_onControllerChanged);
     _transcriptScroll.dispose();
+    _quickTextCtrl.dispose();
     if (_ownedController != null) {
       _ownedController!.dispose();
     } else {
@@ -115,6 +118,14 @@ class _VoiceConversationSheetState extends State<VoiceConversationSheet> {
     if (mounted) {
       Navigator.of(context).pop();
     }
+  }
+
+  void _submitQuickText() {
+    final text = _quickTextCtrl.text.trim();
+    if (text.isEmpty) return;
+    _quickTextCtrl.clear();
+    HapticFeedback.mediumImpact();
+    unawaited(_ctrl.submitTextCommand(text));
   }
 
   void _showVoicePickerSheet(BuildContext context) {
@@ -460,6 +471,27 @@ class _VoiceConversationSheetState extends State<VoiceConversationSheet> {
                   ),
                 ),
                 const SizedBox(width: 6),
+                // Quick text input toggle (always useful when mic is unavailable or in quiet rooms)
+                SizedBox(
+                  width: 44,
+                  height: 44,
+                  child: IconButton(
+                    tooltip: (_showQuickInput || _ctrl.isNoMicError)
+                        ? 'Ẩn ô nhập nhanh bằng chữ'
+                        : 'Nhập nhanh bằng chữ (AI vẫn đọc trả lời)',
+                    onPressed: () {
+                      HapticFeedback.selectionClick();
+                      setState(() => _showQuickInput = !_showQuickInput);
+                    },
+                    icon: Icon(
+                      CupertinoIcons.keyboard,
+                      size: 20,
+                      color: (_showQuickInput || _ctrl.isNoMicError)
+                          ? T3Colors.accent(context)
+                          : T3Colors.inkMuted(context),
+                    ),
+                  ),
+                ),
                 // Auto-speak toggle
                 SizedBox(
                   width: 44,
@@ -604,7 +636,9 @@ class _VoiceConversationSheetState extends State<VoiceConversationSheet> {
                 child: Row(
                   children: [
                     Icon(
-                      CupertinoIcons.exclamationmark_triangle_fill,
+                      _ctrl.isNoMicError
+                          ? CupertinoIcons.mic_slash_fill
+                          : CupertinoIcons.exclamationmark_triangle_fill,
                       size: 16,
                       color: T3Colors.amberOf(context),
                     ),
@@ -614,10 +648,16 @@ class _VoiceConversationSheetState extends State<VoiceConversationSheet> {
                         _ctrl.voiceErrorMessage!,
                         style: TextStyle(
                           fontSize: 12.5,
+                          height: 1.35,
                           color: T3Colors.ink(context),
                         ),
                       ),
                     ),
+                    if (_ctrl.isNoMicError)
+                      TextButton(
+                        onPressed: () => unawaited(_ctrl.beginListening()),
+                        child: const Text('Thử lại Micro'),
+                      ),
                     if (_ctrl.isPermissionError)
                       TextButton(
                         onPressed: _ctrl.openSettings,
@@ -658,7 +698,70 @@ class _VoiceConversationSheetState extends State<VoiceConversationSheet> {
               ),
             ),
 
-            const SizedBox(height: 16),
+            if (_showQuickInput || _ctrl.isNoMicError) ...[
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _quickTextCtrl,
+                      textInputAction: TextInputAction.send,
+                      onSubmitted: (_) => _submitQuickText(),
+                      style: TextStyle(
+                        fontSize: 14,
+                        color: T3Colors.ink(context),
+                      ),
+                      decoration: InputDecoration(
+                        hintText: _ctrl.isNoMicError
+                            ? 'Nhập câu hỏi để AI trả lời bằng giọng nói…'
+                            : 'Gõ nhanh tin nhắn cho AI Agent…',
+                        hintStyle: TextStyle(
+                          fontSize: 13.5,
+                          color: T3Colors.inkMuted(context),
+                        ),
+                        isDense: true,
+                        filled: true,
+                        fillColor: T3Colors.surface(context),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 11,
+                        ),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          borderSide: BorderSide(
+                            color: T3Colors.border(context),
+                          ),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          borderSide: BorderSide(
+                            color: T3Colors.border(context),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton.icon(
+                    onPressed: _ctrl.phase == VoiceConversationPhase.executing
+                        ? null
+                        : _submitQuickText,
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 42),
+                      backgroundColor: T3Colors.accent(context),
+                      foregroundColor: T3Colors.onAccent(context),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    icon: const Icon(CupertinoIcons.arrow_up, size: 16),
+                    label: const Text('Gửi'),
+                  ),
+                ],
+              ),
+            ],
+
+            const SizedBox(height: 14),
 
             // Bottom 3-button control dock
             Row(

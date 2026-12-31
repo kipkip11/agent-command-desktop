@@ -260,6 +260,7 @@ class AgentVoiceService extends ChangeNotifier {
   String _speakingText = '';
   String? _errorMessage;
   bool _isPermissionError = false;
+  bool _isNoMicError = false;
   Completer<void>? _speakCompleter;
 
   bool get isListening => _isListening;
@@ -276,6 +277,7 @@ class AgentVoiceService extends ChangeNotifier {
   String get speakingText => _speakingText;
   String? get errorMessage => _errorMessage;
   bool get isPermissionError => _isPermissionError;
+  bool get isNoMicError => _isNoMicError;
 
   String get formattedElapsed {
     final mins = _elapsedSeconds ~/ 60;
@@ -304,6 +306,7 @@ class AgentVoiceService extends ChangeNotifier {
     _ignoreEvents = false;
     _errorMessage = null;
     _isPermissionError = false;
+    _isNoMicError = false;
     _transcript = '';
     _soundLevel = 0.0;
     _elapsedSeconds = 0;
@@ -335,6 +338,9 @@ class AgentVoiceService extends ChangeNotifier {
       _stopElapsedTimer();
       _isPermissionError = e.code == 'PERMISSION_DENIED_SPEECH' ||
           e.code == 'PERMISSION_DENIED_MIC';
+      _isNoMicError = e.code == 'NO_MICROPHONE_DEVICE' ||
+          e.code == 'MIC_FORMAT_INVALID' ||
+          e.code == 'AUDIO_FORMAT_INVALID';
       _errorMessage = (e.message != null && e.message!.trim().isNotEmpty)
           ? e.message!.trim()
           : 'Không thể bắt đầu nhận diện giọng nói (${e.code}).';
@@ -619,9 +625,10 @@ class AgentVoiceService extends ChangeNotifier {
   }
 
   void clearError() {
-    if (_errorMessage == null && !_isPermissionError) return;
+    if (_errorMessage == null && !_isPermissionError && !_isNoMicError) return;
     _errorMessage = null;
     _isPermissionError = false;
+    _isNoMicError = false;
     _notify();
   }
 
@@ -733,6 +740,9 @@ class AgentVoiceService extends ChangeNotifier {
         _stopElapsedTimer();
         _isPermissionError = code == 'PERMISSION_DENIED_SPEECH' ||
             code == 'PERMISSION_DENIED_MIC';
+        _isNoMicError = code == 'NO_MICROPHONE_DEVICE' ||
+            code == 'MIC_FORMAT_INVALID' ||
+            code == 'AUDIO_FORMAT_INVALID';
         _errorMessage = message;
         _notify();
         break;

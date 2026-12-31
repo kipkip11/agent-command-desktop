@@ -1,5 +1,6 @@
 import AVFoundation
 import Cocoa
+import CoreAudio
 import FlutterMacOS
 import Speech
 
@@ -12,7 +13,7 @@ final class AgentVoicePlugin: NSObject, FlutterPlugin, FlutterStreamHandler, AVS
     static let shared = AgentVoicePlugin()
 
     private var eventSink: FlutterEventSink?
-    private let audioEngine = AVAudioEngine()
+    private var audioEngine = AVAudioEngine()
     private let speechSynthesizer = AVSpeechSynthesizer()
     private var audioPlayer: AVAudioPlayer?
     private var speechRecognizer: SFSpeechRecognizer?
@@ -66,6 +67,14 @@ final class AgentVoicePlugin: NSObject, FlutterPlugin, FlutterStreamHandler, AVS
             let args = call.arguments as? [String: Any]
             let localeId = (args?["locale"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
             let resolvedLocale = (localeId?.isEmpty == false) ? localeId! : "vi-VN"
+            guard hasUsableAudioInputDevice() else {
+                result(FlutterError(
+                    code: "NO_MICROPHONE_DEVICE",
+                    message: "Không tìm thấy thiết bị Micro đầu vào trên máy Mac này. Hãy cắm Micro USB, đeo tai nghe Bluetooth/AirPods, bật Continuity Microphone từ iPhone — hoặc gõ câu hỏi ngay bên dưới để AI trả lời bằng giọng nói.",
+                    details: nil
+                ))
+                return
+            }
             requestPermissionsAndStart(localeId: resolvedLocale, result: result)
 
         case "stopListening":
@@ -179,11 +188,71 @@ final class AgentVoicePlugin: NSObject, FlutterPlugin, FlutterStreamHandler, AVS
         }
     }
 
+    /// Checks CoreAudio hardware directly for a usable default input device with >= 1 input channel.
+    /// Prevents touching `AVAudioEngine.inputNode` on headless Macs (e.g. Mac mini without a mic),
+    /// where `installTap` throws an uncaught Objective-C `NSException` (`SIGABRT`).
+    private func hasUsableAudioInputDevice() -> Bool {
+        var defaultDeviceID = AudioDeviceID(kAudioObjectUnknown)
+        var propSize = UInt32(MemoryLayout<AudioDeviceID>.size)
+        var propAddress = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDefaultInputDevice,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        let status = AudioObjectGetPropertyData(
+            AudioObjectID(kAudioObjectSystemObject),
+            &propAddress,
+            0,
+            nil,
+            &propSize,
+            &defaultDeviceID
+        )
+        guard status == noErr, defaultDeviceID != kAudioObjectUnknown else {
+            return false
+        }
+
+        var streamAddress = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyStreamConfiguration,
+            mScope: kAudioDevicePropertyScopeInput,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var bufferListSize: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(defaultDeviceID, &streamAddress, 0, nil, &bufferListSize) == noErr,
+              bufferListSize > 0 else {
+            return false
+        }
+
+        let rawPtr = UnsafeMutableRawPointer.allocate(
+            byteCount: Int(bufferListSize),
+            alignment: MemoryLayout<AudioBufferList>.alignment
+        )
+        defer { rawPtr.deallocate() }
+
+        guard AudioObjectGetPropertyData(defaultDeviceID, &streamAddress, 0, nil, &bufferListSize, rawPtr) == noErr else {
+            return false
+        }
+        let bufferList = UnsafeMutableAudioBufferListPointer(rawPtr.assumingMemoryBound(to: AudioBufferList.self))
+        var totalChannels: UInt32 = 0
+        for buf in bufferList {
+            totalChannels += buf.mNumberChannels
+        }
+        return totalChannels > 0
+    }
+
     private func beginRecognition(localeId: String, result: @escaping FlutterResult) {
         if isSpeaking || speechSynthesizer.isSpeaking || (audioPlayer?.isPlaying == true) {
             stopSpeaking(emitCancelled: true)
         }
         teardownInternal()
+
+        guard hasUsableAudioInputDevice() else {
+            result(FlutterError(
+                code: "NO_MICROPHONE_DEVICE",
+                message: "Không tìm thấy thiết bị Micro đầu vào trên máy Mac này. Hãy cắm Micro USB, đeo tai nghe Bluetooth/AirPods, bật Continuity Microphone từ iPhone — hoặc gõ câu hỏi ngay bên dưới để AI trả lời bằng giọng nói.",
+                details: nil
+            ))
+            return
+        }
 
         let requestedRecognizer = SFSpeechRecognizer(locale: Locale(identifier: localeId))
         let recognizer = requestedRecognizer ?? SFSpeechRecognizer(locale: Locale.current)
@@ -210,39 +279,71 @@ final class AgentVoicePlugin: NSObject, FlutterPlugin, FlutterStreamHandler, AVS
             request.addsPunctuation = true
         }
 
+        // Recreate AVAudioEngine cleanly per session so device/sample-rate changes never leave a stale graph.
+        let engine = AVAudioEngine()
+        self.audioEngine = engine
         self.speechRecognizer = speechRec
         self.recognitionRequest = request
         self.sessionToken += 1
         let activeToken = self.sessionToken
         self.isStopping = false
 
-        let inputNode = audioEngine.inputNode
-        let recordingFormat = inputNode.outputFormat(forBus: 0)
-        guard recordingFormat.sampleRate > 0 && recordingFormat.channelCount > 0 else {
+        var inputFormatValid = false
+        var tapError: NSError?
+        var startError: Error?
+
+        let setupOk = HQTryCatchObjCException({
+            let inputNode = engine.inputNode
+            let hwInputFormat = inputNode.inputFormat(forBus: 0)
+            let busOutputFormat = inputNode.outputFormat(forBus: 0)
+            guard hwInputFormat.sampleRate > 0,
+                  hwInputFormat.channelCount > 0,
+                  busOutputFormat.sampleRate > 0,
+                  busOutputFormat.channelCount > 0 else {
+                return
+            }
+            inputFormatValid = true
+            inputNode.removeTap(onBus: 0)
+            // Passing `format: nil` lets AVAudioEngine match the live hardware bus format safely.
+            inputNode.installTap(onBus: 0, bufferSize: 1024, format: nil) { [weak self] buffer, _ in
+                guard let self = self else { return }
+                self.recognitionRequest?.append(buffer)
+                self.emitAudioLevelIfNeeded(buffer: buffer)
+            }
+            engine.prepare()
+            do {
+                try engine.start()
+            } catch {
+                startError = error
+            }
+        }, &tapError)
+
+        if !setupOk {
             teardownInternal()
+            let reason = tapError?.localizedDescription ?? "Lỗi phần cứng âm thanh macOS"
             result(FlutterError(
-                code: "MIC_FORMAT_INVALID",
-                message: "Không tìm thấy micro đầu vào khả dụng trên máy Mac.",
+                code: "NO_MICROPHONE_DEVICE",
+                message: "Không thể kích hoạt Micro trên máy Mac (\(reason)). Hãy kiểm tra thiết bị Micro đầu vào hoặc gõ câu hỏi ngay bên dưới.",
                 details: nil
             ))
             return
         }
 
-        inputNode.removeTap(onBus: 0)
-        inputNode.installTap(onBus: 0, bufferSize: 1024, format: recordingFormat) { [weak self] buffer, _ in
-            guard let self = self else { return }
-            self.recognitionRequest?.append(buffer)
-            self.emitAudioLevelIfNeeded(buffer: buffer)
+        if !inputFormatValid {
+            teardownInternal()
+            result(FlutterError(
+                code: "NO_MICROPHONE_DEVICE",
+                message: "Không tìm thấy micro đầu vào khả dụng trên máy Mac. Hãy cắm Micro/tai nghe hoặc gõ câu hỏi ngay bên dưới.",
+                details: nil
+            ))
+            return
         }
 
-        audioEngine.prepare()
-        do {
-            try audioEngine.start()
-        } catch {
+        if let err = startError {
             teardownInternal()
             result(FlutterError(
                 code: "AUDIO_ENGINE_FAILED",
-                message: "Không thể khởi động micro: \(error.localizedDescription)",
+                message: "Không thể khởi động micro: \(err.localizedDescription)",
                 details: nil
             ))
             return
@@ -293,10 +394,13 @@ final class AgentVoicePlugin: NSObject, FlutterPlugin, FlutterStreamHandler, AVS
     private func stopListening() {
         guard isListening else { return }
         isStopping = true
-        if audioEngine.isRunning {
-            audioEngine.stop()
-            audioEngine.inputNode.removeTap(onBus: 0)
-        }
+        var stopErr: NSError?
+        _ = HQTryCatchObjCException({
+            if self.audioEngine.isRunning {
+                self.audioEngine.stop()
+                self.audioEngine.inputNode.removeTap(onBus: 0)
+            }
+        }, &stopErr)
         recognitionRequest?.endAudio()
 
         let activeToken = self.sessionToken
@@ -321,10 +425,16 @@ final class AgentVoicePlugin: NSObject, FlutterPlugin, FlutterStreamHandler, AVS
         stopFallbackWorkItem?.cancel()
         stopFallbackWorkItem = nil
 
-        if audioEngine.isRunning {
-            audioEngine.stop()
-        }
-        audioEngine.inputNode.removeTap(onBus: 0)
+        var teardownErr: NSError?
+        _ = HQTryCatchObjCException({
+            if self.audioEngine.isRunning {
+                self.audioEngine.stop()
+            }
+            if self.isListening {
+                self.audioEngine.inputNode.removeTap(onBus: 0)
+            }
+            self.audioEngine.reset()
+        }, &teardownErr)
         recognitionRequest?.endAudio()
         recognitionRequest = nil
         recognitionTask?.cancel()

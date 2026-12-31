@@ -106,6 +106,7 @@ class AgentVoiceConversationController extends ChangeNotifier {
   String get shortLocaleLabel => _voice.shortLocaleLabel;
   String? get voiceErrorMessage => _voice.errorMessage;
   bool get isPermissionError => _voice.isPermissionError;
+  bool get isNoMicError => _voice.isNoMicError;
 
   String get liveExecutionStatus {
     final label = agentState.liveActivityLabel;
@@ -342,7 +343,7 @@ class AgentVoiceConversationController extends ChangeNotifier {
       await _speakOut(sample, seq: seq);
       if (_disposed || seq != _flowSeq) return;
       _activeSpokenText = '';
-      if (_handsFreeLoop) {
+      if (_handsFreeLoop && !_voice.isNoMicError) {
         await Future<void>.delayed(postSpeechListenDelay);
         if (_disposed || seq != _flowSeq) return;
         await beginListening();
@@ -413,6 +414,32 @@ class AgentVoiceConversationController extends ChangeNotifier {
     if (_voice.isSpeaking) {
       await _voice.stopSpeaking();
     }
+  }
+
+  /// Submits a typed command directly inside the voice conversation sheet
+  /// (fallback when the Mac/PC has no microphone attached or user prefers typing)
+  /// while keeping full VieNeu-TTS spoken AI replies active.
+  Future<void> submitTextCommand(String text) async {
+    final trimmed = text.trim();
+    if (_disposed || trimmed.isEmpty) return;
+    final seq = ++_flowSeq;
+    _cancelSilenceTimer();
+    _liveUserTranscript = '';
+
+    if (_voice.isListening || _voice.isStarting) {
+      await _voice.cancel();
+    }
+    if (_voice.isSpeaking) {
+      await _voice.stopSpeaking();
+    }
+    if (_disposed || seq != _flowSeq) return;
+
+    if (_activeApproval != null) {
+      await _handleSpokenApprovalDecision(trimmed, seq);
+      return;
+    }
+
+    await _submitUserCommand(trimmed, seq);
   }
 
   Future<void> _submitUserCommand(String text, int seq) async {
@@ -527,7 +554,7 @@ class AgentVoiceConversationController extends ChangeNotifier {
         _activeSpokenText = '';
       }
 
-      if (_handsFreeLoop) {
+      if (_handsFreeLoop && !_voice.isNoMicError) {
         await Future<void>.delayed(postSpeechListenDelay);
         if (_disposed || seq != _flowSeq) return;
         await beginListening();
