@@ -31,6 +31,7 @@ import 'hosts_settings_view.dart';
 import 'studio_aios_view.dart';
 import 'studio_flow_view.dart';
 import 'studio_hub_view.dart';
+import 'studio_second_brain_view.dart';
 import 'thread_screen.dart';
 
 enum _DesktopNavSection {
@@ -38,6 +39,7 @@ enum _DesktopNavSection {
   agents,
   groups,
   studio,
+  brain,
   flow,
   aios,
   links,
@@ -601,6 +603,7 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                   builder: (context, constraints) {
                     final isStudioFullSection =
                         _section == _DesktopNavSection.studio ||
+                            _section == _DesktopNavSection.brain ||
                             _section == _DesktopNavSection.flow ||
                             _section == _DesktopNavSection.aios ||
                             _section == _DesktopNavSection.agents ||
@@ -728,6 +731,11 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                               child: switch (_section) {
                                 _DesktopNavSection.aios => StudioAiosView(
                                     key: const ValueKey('studio_aios'),
+                                    state: st,
+                                  ),
+                                _DesktopNavSection.brain =>
+                                  StudioSecondBrainView(
+                                    key: const ValueKey('studio_second_brain'),
                                     state: st,
                                   ),
                                 _DesktopNavSection.studio => StudioHubView(
@@ -1255,6 +1263,15 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                   selected: isStudioVaultActive,
                   onTap: () =>
                       setState(() => _section = _DesktopNavSection.studio),
+                ),
+                const SizedBox(height: 3),
+                buildRailItem(
+                  icon: CupertinoIcons.book,
+                  activeIcon: CupertinoIcons.book_fill,
+                  label: 'Second Brain',
+                  selected: _section == _DesktopNavSection.brain,
+                  onTap: () =>
+                      setState(() => _section = _DesktopNavSection.brain),
                 ),
                 const SizedBox(height: 3),
                 buildRailItem(

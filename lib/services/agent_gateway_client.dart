@@ -2259,6 +2259,110 @@ class AgentGatewayClient {
     );
   }
 
+  // ── Central Second Brain (Cross-Agent & Multi-Device Wiki) ─────────────
+
+  Future<Map<String, dynamic>> fetchSecondBrainStatus() async {
+    return _getJson('/v1/second-brain/status');
+  }
+
+  Future<List<Map<String, dynamic>>> fetchSecondBrainNotes({
+    String kind = '',
+    int limit = 150,
+  }) async {
+    final query = <String, String>{'limit': '$limit'};
+    if (kind.trim().isNotEmpty) query['kind'] = kind.trim();
+    final data = await _getJson('/v1/second-brain/notes', query: query);
+    final raw = data['notes'];
+    if (raw is! List) return const [];
+    return raw.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+  }
+
+  Future<List<Map<String, dynamic>>> searchSecondBrain(
+    String q, {
+    String scope = '',
+    int limit = 25,
+  }) async {
+    final query = <String, String>{
+      'q': q.trim(),
+      'limit': '$limit',
+      if (scope.trim().isNotEmpty) 'scope': scope.trim(),
+    };
+    final data = await _getJson('/v1/second-brain/search', query: query);
+    final raw = data['results'];
+    if (raw is! List) return const [];
+    return raw.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+  }
+
+  Future<Map<String, dynamic>> fetchSecondBrainNote(String path) async {
+    final encoded = path
+        .split('/')
+        .where((seg) => seg.isNotEmpty)
+        .map(Uri.encodeComponent)
+        .join('/');
+    return _getJson('/v1/second-brain/notes/$encoded');
+  }
+
+  Future<Map<String, dynamic>> captureSecondBrainRaw({
+    required String title,
+    required String content,
+    String project = '',
+    String engine = 'studio',
+    List<String> tags = const [],
+  }) async {
+    return _postJson(
+      '/v1/second-brain/raw',
+      body: {
+        'title': title.trim(),
+        'content': content.trim(),
+        if (project.trim().isNotEmpty) 'project': project.trim(),
+        'engine': engine,
+        if (tags.isNotEmpty) 'tags': tags,
+      },
+      timeout: const Duration(seconds: 20),
+    );
+  }
+
+  Future<Map<String, dynamic>> saveSecondBrainNote({
+    required String path,
+    required String content,
+    String title = '',
+    List<String>? tags,
+  }) async {
+    return _putJson(
+      '/v1/second-brain/notes',
+      body: {
+        'path': path.trim(),
+        'content': content,
+        if (title.trim().isNotEmpty) 'title': title.trim(),
+        if (tags != null) 'tags': tags,
+      },
+    );
+  }
+
+  Future<Map<String, dynamic>> syncSecondBrainNow() async {
+    return _postJson(
+      '/v1/second-brain/sync-now',
+      body: const {},
+      timeout: const Duration(seconds: 35),
+    );
+  }
+
+  Future<Map<String, dynamic>> lintSecondBrain() async {
+    return _postJson(
+      '/v1/second-brain/lint',
+      body: const {},
+      timeout: const Duration(seconds: 20),
+    );
+  }
+
+  Future<Map<String, dynamic>> syncSecondBrainMcp() async {
+    return _postJson(
+      '/v1/second-brain/sync-mcp',
+      body: const {},
+      timeout: const Duration(seconds: 20),
+    );
+  }
+
   void dispose() {
     _http.close();
   }
