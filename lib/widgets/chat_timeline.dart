@@ -663,40 +663,28 @@ class _ChatTimelineBubbleState extends State<ChatTimelineBubble> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Container(
-                width: 32,
-                height: 32,
-                margin: const EdgeInsets.only(top: 4),
+                width: 26,
+                height: 26,
+                margin: const EdgeInsets.only(top: 2),
                 decoration: BoxDecoration(
-                  gradient: T3Colors.brandGradient(context),
+                  color: T3Colors.elevated(context),
                   shape: BoxShape.circle,
-                  boxShadow: [
-                    BoxShadow(
-                      color: widget.accent.withValues(alpha: 0.24),
-                      blurRadius: 8,
-                      offset: const Offset(0, 2),
-                    ),
-                  ],
+                  border: Border.all(
+                    color: T3Colors.border(context),
+                    width: 0.75,
+                  ),
                 ),
                 alignment: Alignment.center,
-                child: const Icon(
-                  CupertinoIcons.sparkles,
-                  size: 15,
-                  color: Colors.white,
+                child: Icon(
+                  CupertinoIcons.chevron_left_slash_chevron_right,
+                  size: 12.5,
+                  color: ink,
                 ),
               ),
-              const SizedBox(width: 11),
+              const SizedBox(width: 12),
               Expanded(
-                child: Container(
-                  padding: const EdgeInsets.fromLTRB(18, 14, 18, 12),
-                  decoration: BoxDecoration(
-                    color: T3Colors.surface(context),
-                    borderRadius: BorderRadius.circular(T3Colors.cardRadius),
-                    border: Border.all(
-                      color: T3Colors.border(context),
-                      width: 0.85,
-                    ),
-                    boxShadow: T3Colors.quietShadow(context),
-                  ),
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 2, bottom: 4),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -1259,10 +1247,10 @@ class _StudioCodeBlockState extends State<_StudioCodeBlock> {
   Widget build(BuildContext context) {
     final label = widget.language.isEmpty ? 'code' : widget.language;
     return Container(
-      margin: const EdgeInsets.symmetric(vertical: 8),
+      margin: const EdgeInsets.symmetric(vertical: 10),
       decoration: BoxDecoration(
         color: T3Colors.codeBg(context),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(T3Colors.cardRadius),
         border: Border.all(color: T3Colors.border(context), width: 0.75),
       ),
       clipBehavior: Clip.antiAlias,

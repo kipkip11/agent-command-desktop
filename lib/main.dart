@@ -6,6 +6,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'core/desktop_preferences.dart';
 import 'screens/desktop_shell.dart';
 import 'services/agent_state.dart';
+import 'widgets/t3_theme.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -56,18 +57,19 @@ class _AgentCommandDesktopAppState extends State<AgentCommandDesktopApp> {
 
   ThemeData _buildTheme(Brightness brightness) {
     final isDark = brightness == Brightness.dark;
-    final canvas = isDark ? const Color(0xFF131622) : const Color(0xFFF4F6FB);
-    final surface = isDark ? const Color(0xFF191D2D) : const Color(0xFFFFFFFF);
-    final primary = isDark ? const Color(0xFF818CF8) : const Color(0xFF4F46E5);
-    final onPrimary = isDark ? const Color(0xFF0B0D14) : const Color(0xFFFFFFFF);
-    final ink = isDark ? const Color(0xFFF3F5FC) : const Color(0xFF111322);
+    final canvas = isDark ? T3Colors.darkCanvas : T3Colors.lightCanvas;
+    final surface = isDark ? T3Colors.darkSurface : T3Colors.lightSurface;
+    final primary = isDark ? T3Colors.darkAccent : T3Colors.lightAccent;
+    final onPrimary = isDark ? T3Colors.lightInk : T3Colors.lightSurface;
+    final ink = isDark ? T3Colors.darkInk : T3Colors.lightInk;
     final dividerColor =
-        isDark ? const Color(0x1DE5E9FA) : const Color(0x17111322);
+        isDark ? const Color(0x1AFFFFFF) : const Color(0x1A0F1115);
 
     return ThemeData(
       useMaterial3: true,
       brightness: brightness,
       scaffoldBackgroundColor: canvas,
+      focusColor: primary.withValues(alpha: 0.28),
       colorScheme: ColorScheme.fromSeed(
         seedColor: primary,
         brightness: brightness,

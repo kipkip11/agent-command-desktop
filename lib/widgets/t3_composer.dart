@@ -603,10 +603,10 @@ class _T3ComposerState extends State<T3Composer> {
       ),
       child: T3Colors.liquidGlass(
         context,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(16),
         padding: EdgeInsets.zero,
         borderColor: _inputFocused
-            ? accent.withValues(alpha: 0.52)
+            ? accent.withValues(alpha: 0.55)
             : (showLiveStrip ? accent.withValues(alpha: 0.34) : null),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -1003,7 +1003,7 @@ class _T3ComposerState extends State<T3Composer> {
                     border: InputBorder.none,
                     enabledBorder: InputBorder.none,
                     focusedBorder: InputBorder.none,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
                     hintText: _voice.isListening
                         ? 'Đang nghe… nói yêu cầu cho Agent'
                         : (isQueueMode
@@ -1014,18 +1014,6 @@ class _T3ComposerState extends State<T3Composer> {
                     hintStyle: TextStyle(
                       fontSize: 13.5,
                       color: T3Colors.inkMuted(context),
-                    ),
-                    prefixIcon: Padding(
-                      padding: const EdgeInsets.only(left: 4, right: 2),
-                      child: Icon(
-                        CupertinoIcons.bolt_fill,
-                        size: 14,
-                        color: accent.withValues(alpha: 0.78),
-                      ),
-                    ),
-                    prefixIconConstraints: const BoxConstraints(
-                      minWidth: 26,
-                      minHeight: 24,
                     ),
                   ),
                 ),
@@ -1423,20 +1411,10 @@ class _T3ComposerState extends State<T3Composer> {
                           : 'Gửi lệnh',
                       child: DecoratedBox(
                         decoration: BoxDecoration(
-                          gradient: state.isConnected
-                              ? T3Colors.brandGradient(context)
-                              : null,
                           color: state.isConnected
-                              ? null
+                              ? T3Colors.primaryCtaBg(context)
                               : T3Colors.amberOf(context),
                           borderRadius: BorderRadius.circular(10),
-                          boxShadow: [
-                            BoxShadow(
-                              color: accent.withValues(alpha: 0.28),
-                              blurRadius: 10,
-                              offset: const Offset(0, 3),
-                            ),
-                          ],
                         ),
                         child: Material(
                           color: Colors.transparent,
@@ -1452,7 +1430,9 @@ class _T3ComposerState extends State<T3Composer> {
                                     ? CupertinoIcons.text_append
                                     : CupertinoIcons.paperplane_fill,
                                 size: 15,
-                                color: Colors.white,
+                                color: state.isConnected
+                                    ? T3Colors.primaryCtaFg(context)
+                                    : Colors.white,
                               ),
                             ),
                           ),

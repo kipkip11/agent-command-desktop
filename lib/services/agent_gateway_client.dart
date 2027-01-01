@@ -1522,6 +1522,42 @@ class AgentGatewayClient {
     }
   }
 
+  Future<Map<String, dynamic>?> pullVaultSync({String? since}) async {
+    try {
+      final base = _buildHubUri('/v1/vault/sync/pull');
+      final uri = (since != null && since.trim().isNotEmpty)
+          ? base.replace(queryParameters: {'since': since.trim()})
+          : base;
+      final resp = await _http
+          .get(uri, headers: _headers())
+          .timeout(const Duration(seconds: 15));
+      if (resp.statusCode < 200 || resp.statusCode >= 300) return null;
+      final data = jsonDecode(utf8.decode(resp.bodyBytes));
+      return data is Map<String, dynamic> ? data : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<Map<String, dynamic>?> pushVaultSync(
+    Map<String, dynamic> payload,
+  ) async {
+    try {
+      final resp = await _http
+          .post(
+            _buildHubUri('/v1/vault/sync/push'),
+            headers: _headers(jsonBody: true),
+            body: jsonEncode(payload),
+          )
+          .timeout(const Duration(seconds: 20));
+      if (resp.statusCode < 200 || resp.statusCode >= 300) return null;
+      final data = jsonDecode(utf8.decode(resp.bodyBytes));
+      return data is Map<String, dynamic> ? data : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<List<AgentRelayMachine>> deleteRelayMachine(String machineId) async {
     final mid = machineId.trim();
     final resp = await _http

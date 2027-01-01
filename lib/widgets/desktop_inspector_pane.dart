@@ -962,9 +962,9 @@ class _InspectorCard extends StatelessWidget {
                 child: Text(
                   title,
                   style: TextStyle(
-                    fontSize: 10.5,
+                    fontSize: 11.5,
                     fontWeight: FontWeight.w700,
-                    letterSpacing: 0.65,
+                    letterSpacing: 0.55,
                     color: T3Colors.inkMuted(context),
                   ),
                 ),

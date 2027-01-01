@@ -34,6 +34,8 @@ class AgentState extends ChangeNotifier {
   static const String _prefTtsVoiceKey = 'agent_command_tts_voice_v1';
   static const String _prefAccountHubUrlKey = 'agent_command_account_hub_url_v1';
   static const String _prefCachedUserKey = 'agent_command_cached_user_v1';
+  static const String _prefThemeModeKey = 'agent_desktop_theme_mode_v1';
+  static const String _prefSendOnEnterKey = 'agent_desktop_send_on_enter_v1';
   static const String _secureTokenKey = 'agent_command_api_token';
   static const String _secureAccountTokenKey = 'agent_command_account_session_token_v1';
   static const String _secureHostTokenPrefix = 'agent_command_host_token_';
@@ -130,6 +132,13 @@ class AgentState extends ChangeNotifier {
   String? _lastAccountSyncAt;
   Timer? _syncPushTimer;
   DateTime? _lastResumeSyncAt;
+  final Set<String> _clearedHostAliasKeys = <String>{};
+  String? _syncedThemeMode;
+  bool? _syncedSendOnEnter;
+
+  String? get syncedThemeMode => _syncedThemeMode;
+  bool? get syncedSendOnEnter => _syncedSendOnEnter;
+  void Function(String? themeMode, bool? sendOnEnter)? onSyncPreferencesChanged;
 
   WebSocket? _hubWs;
   StreamSubscription<dynamic>? _hubWsSub;
@@ -830,26 +839,34 @@ class AgentState extends ChangeNotifier {
     return null;
   }
 
-  /// Resolves the best display name for a Relay Hub machine, preferring any
-  /// custom name saved locally on the device or synced from the Hub.
+  /// Resolves the best display name for a Relay Hub machine, prioritizing
+  /// synced/local aliases and server custom names over stale local `_hosts`.
   String displayNameForRelayMachine(AgentRelayMachine machine) {
+    final alias = (_relayAliases[machine.machineId] ??
+            _relayAliases['relay_${machine.machineId}'])
+        ?.trim();
+    if (alias != null && alias.isNotEmpty) {
+      return alias;
+    }
+    if (machine.isCustomName && machine.name.trim().isNotEmpty) {
+      return machine.name.trim();
+    }
     final saved = _savedHostForRelayMachine(machine.machineId);
     if (saved != null && saved.name.trim().isNotEmpty) {
       return saved.name.trim();
-    }
-    final localAlias = _relayAliases[machine.machineId]?.trim();
-    if (localAlias != null && localAlias.isNotEmpty) {
-      return localAlias;
     }
     return machine.name;
   }
 
   bool isRelayMachineCustomNamed(AgentRelayMachine machine) {
+    final localAlias = (_relayAliases[machine.machineId] ??
+            _relayAliases['relay_${machine.machineId}'])
+        ?.trim();
+    if (localAlias != null && localAlias.isNotEmpty) return true;
+    if (machine.isCustomName) return true;
     final saved = _savedHostForRelayMachine(machine.machineId);
     if (saved != null && saved.isCustomName) return true;
-    final localAlias = _relayAliases[machine.machineId]?.trim();
-    if (localAlias != null && localAlias.isNotEmpty) return true;
-    return machine.isCustomName;
+    return false;
   }
 
   String originalNameForHost(AgentHostProfile host) {
@@ -895,8 +912,10 @@ class AgentState extends ChangeNotifier {
     if (relayId != null) {
       if (resetToOriginal) {
         _relayAliases.remove(relayId);
+        _clearedHostAliasKeys.add(relayId);
       } else {
         _relayAliases[relayId] = resolvedName;
+        _clearedHostAliasKeys.remove(relayId);
       }
       _relayMachines = _relayMachines.map((m) {
         if (m.machineId != relayId) return m;
@@ -905,13 +924,21 @@ class AgentState extends ChangeNotifier {
           isCustomName: !resetToOriginal,
         );
       }).toList();
+    } else if (hostId == 'host_hub') {
+      if (resetToOriginal) {
+        _relayAliases.remove('host_hub');
+        _clearedHostAliasKeys.add('host_hub');
+      } else {
+        _relayAliases['host_hub'] = resolvedName;
+        _clearedHostAliasKeys.remove('host_hub');
+      }
     }
 
     notifyListeners();
 
     try {
       await _persistHosts();
-      if (relayId != null) {
+      if (relayId != null || hostId == 'host_hub') {
         await _persistRelayAliases();
       }
     } catch (_) {}
@@ -941,6 +968,9 @@ class AgentState extends ChangeNotifier {
     } else {
       unawaited(syncRemote());
     }
+    if (relayId != null || hostId == 'host_hub') {
+      _schedulePushSyncProfile();
+    }
   }
 
   Future<void> renameRelayMachine(
@@ -957,8 +987,10 @@ class AgentState extends ChangeNotifier {
 
     if (resetToOriginal) {
       _relayAliases.remove(mid);
+      _clearedHostAliasKeys.add(mid);
     } else {
       _relayAliases[mid] = resolvedName;
+      _clearedHostAliasKeys.remove(mid);
     }
 
     _relayMachines = _relayMachines.map((m) {
@@ -1421,7 +1453,7 @@ class AgentState extends ChangeNotifier {
       _offlineRetryTimer = null;
       unawaited(_ensureGlobalSyncConnected());
       unawaited(_ensureHubSyncConnected());
-      unawaited(syncAccountFromHub(applyRemotePrefs: false));
+      unawaited(syncAccountFromHub(applyRemotePrefs: isUserLoggedIn));
 
       final agyQuota = _quotasByEngine[AgentEngineId.antigravity];
       if (agyQuota == null || agyQuota.groups.isEmpty) {
@@ -3468,6 +3500,74 @@ class AgentState extends ChangeNotifier {
     }
     if (sync.hostAliases.isNotEmpty) {
       _relayAliases = {..._relayAliases, ...sync.hostAliases};
+      for (final k in sync.hostAliases.keys) {
+        _clearedHostAliasKeys.remove(k);
+      }
+
+      var hostsChanged = false;
+      _hosts = _hosts.map((h) {
+        final relayId = AgentGatewayClient.relayMachineIdFromUrl(h.url) ??
+            (h.id.startsWith('relay_') ? h.id.substring(6) : null);
+        final alias = (sync.hostAliases[h.id] ??
+                (relayId != null
+                    ? (sync.hostAliases[relayId] ??
+                        sync.hostAliases['relay_$relayId'])
+                    : null))
+            ?.trim();
+        if (alias != null &&
+            alias.isNotEmpty &&
+            (h.name != alias || !h.isCustomName)) {
+          hostsChanged = true;
+          return h.copyWith(name: alias, isCustomName: true);
+        }
+        return h;
+      }).toList();
+      if (hostsChanged) {
+        unawaited(_persistHosts());
+      }
+
+      _relayMachines = _relayMachines.map((m) {
+        final alias = (sync.hostAliases[m.machineId] ??
+                sync.hostAliases['relay_${m.machineId}'])
+            ?.trim();
+        if (alias != null &&
+            alias.isNotEmpty &&
+            (m.name != alias || !m.isCustomName)) {
+          return m.copyWith(name: alias, isCustomName: true);
+        }
+        return m;
+      }).toList();
+    }
+
+    var prefsChanged = false;
+    final remoteTheme = sync.themeMode?.trim();
+    if (remoteTheme != null &&
+        (remoteTheme == 'light' ||
+            remoteTheme == 'dark' ||
+            remoteTheme == 'system') &&
+        remoteTheme != _syncedThemeMode) {
+      _syncedThemeMode = remoteTheme;
+      prefsChanged = true;
+    }
+    if (sync.sendOnEnter != null && sync.sendOnEnter != _syncedSendOnEnter) {
+      _syncedSendOnEnter = sync.sendOnEnter;
+      prefsChanged = true;
+    }
+    if (prefsChanged) {
+      unawaited(
+        SharedPreferences.getInstance().then((prefs) async {
+          if (remoteTheme != null &&
+              (remoteTheme == 'light' ||
+                  remoteTheme == 'dark' ||
+                  remoteTheme == 'system')) {
+            await prefs.setString(_prefThemeModeKey, remoteTheme);
+          }
+          if (sync.sendOnEnter != null) {
+            await prefs.setBool(_prefSendOnEnterKey, sync.sendOnEnter!);
+          }
+        }).catchError((_) {}),
+      );
+      onSyncPreferencesChanged?.call(_syncedThemeMode, _syncedSendOnEnter);
     }
   }
 
@@ -3540,17 +3640,36 @@ class AgentState extends ChangeNotifier {
   Future<void> pushSyncProfile({Map<String, dynamic>? extra}) async {
     if (_disposed || !isUserLoggedIn || _token.isEmpty) return;
     final activeRelayId = AgentGatewayClient.relayMachineIdFromUrl(_baseUrl);
+    String? themeMode = _syncedThemeMode;
+    bool? sendOnEnter = _syncedSendOnEnter;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      themeMode = prefs.getString(_prefThemeModeKey) ?? themeMode;
+      if (prefs.containsKey(_prefSendOnEnterKey)) {
+        sendOnEnter = prefs.getBool(_prefSendOnEnterKey);
+      }
+    } catch (_) {}
+
+    final aliasesPayload = <String, String>{
+      for (final k in _clearedHostAliasKeys) k: '',
+      ..._relayAliases,
+    };
+
     final payload = <String, dynamic>{
       'selected_engine': _selectedEngine.value,
       'tts_voice_id': _selectedTtsVoiceId,
       'approval_mode': _approvalMode,
       'active_machine_id': activeRelayId ?? 'host_hub',
       if (_activeSession != null) 'active_session_id': _activeSession!.sessionId,
-      if (_relayAliases.isNotEmpty) 'host_aliases': _relayAliases,
+      'host_aliases': aliasesPayload,
+      if (themeMode != null && themeMode.trim().isNotEmpty)
+        'theme_mode': themeMode.trim(),
+      if (sendOnEnter != null) 'send_on_enter': sendOnEnter,
       if (extra != null) ...extra,
     };
     final updated = await _client.saveSyncProfile(payload);
     if (updated != null && !_disposed) {
+      _clearedHostAliasKeys.clear();
       _lastAccountSyncAt = updated.updatedAt ?? DateTime.now().toIso8601String();
       notifyListeners();
     }

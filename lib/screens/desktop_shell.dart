@@ -1160,27 +1160,20 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                   expanded ? MainAxisAlignment.start : MainAxisAlignment.center,
               children: [
                 Container(
-                  width: 34,
-                  height: 34,
+                  width: 32,
+                  height: 32,
                   decoration: BoxDecoration(
-                    gradient: T3Colors.brandGradient(context),
-                    borderRadius: BorderRadius.circular(10),
-                    boxShadow: [
-                      BoxShadow(
-                        color: accent.withValues(alpha: 0.28),
-                        blurRadius: 10,
-                        offset: const Offset(0, 3),
-                      ),
-                    ],
+                    color: T3Colors.primaryCtaBg(context),
+                    borderRadius: BorderRadius.circular(9),
                   ),
                   alignment: Alignment.center,
-                  child: const Text(
+                  child: Text(
                     'HQ',
                     style: TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w800,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
                       letterSpacing: -0.4,
-                      color: Colors.white,
+                      color: T3Colors.primaryCtaFg(context),
                     ),
                   ),
                 ),
@@ -1207,7 +1200,7 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            fontSize: 10.5,
+                            fontSize: 11.5,
                             color: T3Colors.inkMuted(context),
                           ),
                         ),
@@ -1706,20 +1699,13 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                     width: 32,
                     height: 32,
                     decoration: BoxDecoration(
-                      gradient: T3Colors.brandGradient(context),
+                      color: T3Colors.primaryCtaBg(context),
                       borderRadius: BorderRadius.circular(10),
-                      boxShadow: [
-                        BoxShadow(
-                          color: accent.withValues(alpha: 0.24),
-                          blurRadius: 8,
-                          offset: const Offset(0, 2),
-                        ),
-                      ],
                     ),
-                    child: const Icon(
+                    child: Icon(
                       CupertinoIcons.plus,
                       size: 16,
-                      color: Colors.white,
+                      color: T3Colors.primaryCtaFg(context),
                     ),
                   ),
                 ),
