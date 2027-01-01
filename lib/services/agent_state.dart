@@ -2748,13 +2748,36 @@ class AgentState extends ChangeNotifier {
       case 'tool.updated':
       case 'tool.completed':
         final callId = (event.data['tool_call_id'] ?? 'tool-${event.seq}').toString();
-        final title = (event.data['title'] ?? 'Tool').toString();
+        final baseTitle = (event.data['title'] ?? 'Tool').toString();
         final status = (event.data['status'] ?? 'running').toString();
-        final preview = (event.data['preview'] ?? '').toString();
+        final preview = (event.data['preview'] ?? '').toString().trim();
+        final outPreview = (event.data['output_preview'] ?? '').toString().trim();
+        final errLine = (event.data['error'] ?? '').toString().trim();
+        final exitCode = event.data['exit_code'];
+        final durMs = event.data['duration_ms'];
+        final metaParts = <String>[];
+        if (durMs is num && durMs >= 0) {
+          metaParts.add(durMs >= 1000 ? '${(durMs / 1000).toStringAsFixed(1)}s' : '${durMs.round()}ms');
+        }
+        if (exitCode != null) {
+          metaParts.add('exit $exitCode');
+        }
+        final title = metaParts.isEmpty ? baseTitle : '$baseTitle · ${metaParts.join(' · ')}';
         final idx = _timeline.indexWhere((item) => item.id == 'tool-$callId');
+        final existingHead = idx >= 0 ? _timeline[idx].content.split('\n').first.trim() : '';
+        final inputLine = preview.isNotEmpty ? preview : existingHead;
+        final lines = <String>[];
+        if (inputLine.isNotEmpty) lines.add(inputLine);
+        if (errLine.isNotEmpty) {
+          lines.add('❌ $errLine');
+        } else if (outPreview.isNotEmpty && outPreview != inputLine) {
+          lines.add('↳ $outPreview');
+        }
+        final content = lines.join('\n');
         if (idx >= 0) {
+          _timeline[idx].title = title;
           _timeline[idx].status = status;
-          if (preview.isNotEmpty) _timeline[idx].content = preview;
+          if (content.isNotEmpty) _timeline[idx].content = content;
         } else {
           _timeline.add(
             AgentTimelineItem(
@@ -2762,7 +2785,7 @@ class AgentState extends ChangeNotifier {
               role: AgentTimelineRole.tool,
               title: title,
               status: status,
-              content: preview,
+              content: content,
             ),
           );
         }
@@ -2785,9 +2808,41 @@ class AgentState extends ChangeNotifier {
         _syncLiveStatusBadge();
       case 'status':
         final s = event.data['status']?.toString();
-        final statusMsg = event.data['message']?.toString().trim();
+        final rawMsg = event.data['message']?.toString().trim();
+        final step = event.data['step'];
+        final maxSteps = event.data['max_steps'];
+        final autoKind = (event.data['autonomy_kind'] ?? '').toString();
+        String? statusMsg = rawMsg;
+        if (statusMsg != null &&
+            statusMsg.isNotEmpty &&
+            step != null &&
+            maxSteps != null &&
+            !statusMsg.startsWith('Bước ') &&
+            !statusMsg.startsWith('[Bước ')) {
+          statusMsg = '[Bước $step/$maxSteps] $statusMsg';
+        }
         if (statusMsg != null && statusMsg.isNotEmpty) {
           _liveStatusMessage = statusMsg;
+          const visibleKinds = {
+            'no_progress_warning',
+            'reflexion_retry',
+            'tool_preference_hint',
+            'budget_warning',
+            'circuit_breaker_open',
+            'auto_rollback',
+            'reasoning_escalation',
+            'self_heal_debugger',
+          };
+          if (visibleKinds.contains(autoKind) &&
+              !_timeline.any((item) => item.id == 'auto-${event.seq}')) {
+            _timeline.add(
+              AgentTimelineItem(
+                id: 'auto-${event.seq}',
+                role: AgentTimelineRole.system,
+                content: 'ℹ️ $statusMsg',
+              ),
+            );
+          }
         }
         if (s != null) {
           _isRunning = s == 'running';
