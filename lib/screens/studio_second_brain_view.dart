@@ -205,6 +205,232 @@ class _StudioSecondBrainViewState extends State<StudioSecondBrainView> {
     }
   }
 
+  Future<void> _showGithubSyncDialog() async {
+    final c = widget.state.client;
+    Map<String, dynamic> statusPayload = const {};
+    try {
+      statusPayload = await c.fetchSecondBrainGithubStatus();
+    } catch (e) {
+      _setStatus('Không đọc được cấu hình GitHub Second Brain: $e', isError: true);
+      return;
+    }
+    if (!mounted) return;
+
+    final cfg = (statusPayload['config'] as Map?)?.cast<String, dynamic>() ?? const {};
+    final gitSt = (statusPayload['status'] as Map?)?.cast<String, dynamic>() ?? const {};
+
+    final repoCtrl = TextEditingController(text: (cfg['repo'] ?? '').toString());
+    final branchCtrl = TextEditingController(
+      text: ((cfg['branch'] ?? 'main').toString().trim().isEmpty
+          ? 'main'
+          : (cfg['branch'] ?? 'main').toString()),
+    );
+    final tokenCtrl = TextEditingController();
+    var autoSync = cfg['auto_sync'] == true;
+    var hasToken = cfg['has_token'] == true;
+    var tokenMasked = (cfg['token_masked'] ?? '').toString();
+    var busy = false;
+    String? dlgMsg;
+    var dlgErr = false;
+
+    await showDialog<void>(
+      context: context,
+      builder: (dlgCtx) => StatefulBuilder(
+        builder: (ctx, setDlg) {
+          Future<void> runAction(String mode) async {
+            final repo = repoCtrl.text.trim();
+            if (repo.isEmpty) {
+              setDlg(() {
+                dlgMsg = 'Vui lòng nhập GitHub Repo (ví dụ: owner/hq-second-brain).';
+                dlgErr = true;
+              });
+              return;
+            }
+            setDlg(() {
+              busy = true;
+              dlgMsg = mode == 'save'
+                  ? 'Đang lưu cấu hình lên tài khoản…'
+                  : 'Đang đồng bộ Second Brain với GitHub…';
+              dlgErr = false;
+            });
+            try {
+              final saved = await c.saveSecondBrainGithubConfig(
+                repo: repo,
+                branch: branchCtrl.text.trim().isEmpty ? 'main' : branchCtrl.text.trim(),
+                token: tokenCtrl.text.trim().isNotEmpty ? tokenCtrl.text.trim() : null,
+                autoSync: autoSync,
+              );
+              final newCfg = (saved['config'] as Map?)?.cast<String, dynamic>() ?? const {};
+              hasToken = newCfg['has_token'] == true;
+              tokenMasked = (newCfg['token_masked'] ?? '').toString();
+              tokenCtrl.clear();
+              if (mode == 'save') {
+                setDlg(() {
+                  dlgMsg = 'Đã lưu cấu hình GitHub chung cho toàn bộ máy trong tài khoản.';
+                  dlgErr = false;
+                });
+                return;
+              }
+              final syncRes = await c.syncSecondBrainGithub(
+                mode: mode,
+                repo: repo,
+                branch: branchCtrl.text.trim().isEmpty ? 'main' : branchCtrl.text.trim(),
+              );
+              final res = (syncRes['result'] as Map?)?.cast<String, dynamic>() ?? const {};
+              final pulled = res['pulled'] == true ? 'kéo về OK' : 'không có thay đổi mới';
+              final pushed = res['pushed'] == true ? 'đã đẩy lên GitHub' : 'không có thay đổi cần đẩy';
+              setDlg(() {
+                dlgMsg = 'Hoàn tất ($mode): $pulled · $pushed.';
+                dlgErr = false;
+              });
+              unawaited(_refreshAll());
+            } catch (e) {
+              setDlg(() {
+                dlgMsg = '$e';
+                dlgErr = true;
+              });
+            } finally {
+              setDlg(() => busy = false);
+            }
+          }
+
+          final lastAt = (gitSt['last_sync_at'] ?? '').toString();
+          final lastSt = (gitSt['last_sync_status'] ?? '').toString();
+          final lastErr = (gitSt['last_sync_error'] ?? '').toString();
+
+          return AlertDialog(
+            backgroundColor: T3Colors.surface(ctx),
+            title: Text(
+              'Đồng bộ Second Brain lên GitHub (Theo tài khoản)',
+              style: TextStyle(color: T3Colors.ink(ctx), fontSize: 16, fontWeight: FontWeight.w700),
+            ),
+            content: SizedBox(
+              width: 520,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      'Mọi máy đăng nhập chung tài khoản HQ AI Studio sẽ dùng chung GitHub Repo này để chia sẻ tri thức Markdown (tự động loại trừ file .db & lọc API key/secret).',
+                      style: TextStyle(fontSize: 12.5, color: T3Colors.inkSecondary(ctx)),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: repoCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'GitHub Repository (owner/repo hoặc URL)',
+                        hintText: 'Ví dụ: kipkip11/hq-second-brain',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          flex: 2,
+                          child: TextField(
+                            controller: branchCtrl,
+                            decoration: const InputDecoration(
+                              labelText: 'Branch',
+                              hintText: 'main',
+                              border: OutlineInputBorder(),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          flex: 3,
+                          child: TextField(
+                            controller: tokenCtrl,
+                            obscureText: true,
+                            decoration: InputDecoration(
+                              labelText: hasToken
+                                  ? 'GitHub PAT mới (đang lưu: $tokenMasked)'
+                                  : 'GitHub PAT (repo private)',
+                              hintText: hasToken ? 'Để trống nếu giữ token cũ' : 'ghp_...',
+                              border: const OutlineInputBorder(),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    SwitchListTile.adaptive(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Tự động đồng bộ nền (mỗi 5 phút)', style: TextStyle(fontSize: 13.5)),
+                      value: autoSync,
+                      onChanged: busy ? null : (v) => setDlg(() => autoSync = v),
+                    ),
+                    if (lastAt.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        'Lần sync gần nhất: $lastAt ($lastSt)${lastErr.isNotEmpty ? ' — $lastErr' : ''}',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: lastSt == 'error' ? T3Colors.redOf(ctx) : T3Colors.inkMuted(ctx),
+                        ),
+                      ),
+                    ],
+                    if (dlgMsg != null) ...[
+                      const SizedBox(height: 10),
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: (dlgErr ? T3Colors.redOf(ctx) : T3Colors.greenOf(ctx))
+                              .withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          dlgMsg!,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: dlgErr ? T3Colors.redOf(ctx) : T3Colors.greenOf(ctx),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: busy ? null : () => Navigator.of(dlgCtx).pop(),
+                child: const Text('Đóng'),
+              ),
+              OutlinedButton(
+                onPressed: busy ? null : () => runAction('save'),
+                child: const Text('Lưu cấu hình'),
+              ),
+              OutlinedButton(
+                onPressed: busy ? null : () => runAction('pull'),
+                child: const Text('Kéo về'),
+              ),
+              OutlinedButton(
+                onPressed: busy ? null : () => runAction('push'),
+                child: const Text('Đẩy lên'),
+              ),
+              FilledButton(
+                onPressed: busy ? null : () => runAction('sync'),
+                child: busy
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                      )
+                    : const Text('Đồng bộ 2 chiều'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    repoCtrl.dispose();
+    branchCtrl.dispose();
+    tokenCtrl.dispose();
+  }
+
   Future<void> _showCaptureDialog() async {
     final titleCtrl = TextEditingController();
     final projectCtrl = TextEditingController();
@@ -375,6 +601,12 @@ class _StudioSecondBrainViewState extends State<StudioSecondBrainView> {
                   onPressed: _actionBusy ? null : _syncMcp,
                   icon: const Icon(CupertinoIcons.link, size: 15),
                   label: const Text('MCP 4 Agent'),
+                ),
+                const SizedBox(width: 8),
+                OutlinedButton.icon(
+                  onPressed: _actionBusy ? null : _showGithubSyncDialog,
+                  icon: const Icon(CupertinoIcons.cloud_upload, size: 15),
+                  label: const Text('GitHub Sync'),
                 ),
                 const SizedBox(width: 8),
                 FilledButton.icon(

@@ -2355,6 +2355,47 @@ class AgentGatewayClient {
     );
   }
 
+  Future<Map<String, dynamic>> fetchSecondBrainGithubStatus() async {
+    return _getJson('/v1/second-brain/github/status');
+  }
+
+  Future<Map<String, dynamic>> saveSecondBrainGithubConfig({
+    String? repo,
+    String? branch,
+    String? token,
+    bool? autoSync,
+    bool clearToken = false,
+  }) async {
+    return _putJson(
+      '/v1/second-brain/github/config',
+      body: {
+        if (repo != null) 'repo': repo.trim(),
+        if (branch != null) 'branch': branch.trim(),
+        if (token != null && token.trim().isNotEmpty) 'token': token.trim(),
+        if (autoSync != null) 'auto_sync': autoSync,
+        if (clearToken) 'clear_token': true,
+      },
+    );
+  }
+
+  Future<Map<String, dynamic>> syncSecondBrainGithub({
+    String mode = 'sync',
+    String? repo,
+    String? branch,
+    String? token,
+  }) async {
+    return _postJson(
+      '/v1/second-brain/github/sync',
+      body: {
+        'mode': mode,
+        if (repo != null && repo.trim().isNotEmpty) 'repo': repo.trim(),
+        if (branch != null && branch.trim().isNotEmpty) 'branch': branch.trim(),
+        if (token != null && token.trim().isNotEmpty) 'token': token.trim(),
+      },
+      timeout: const Duration(seconds: 65),
+    );
+  }
+
   Future<Map<String, dynamic>> syncSecondBrainMcp() async {
     return _postJson(
       '/v1/second-brain/sync-mcp',
