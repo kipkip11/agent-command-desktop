@@ -33,6 +33,7 @@ class _UnifiedAgentSwitcherButtonState
       AgentEngineId.hermes => CupertinoIcons.paperplane_fill,
       AgentEngineId.harness => CupertinoIcons.cube_box_fill,
       AgentEngineId.antigravity => CupertinoIcons.bolt_circle_fill,
+      AgentEngineId.muse => CupertinoIcons.wand_stars,
     };
   }
 
@@ -42,6 +43,7 @@ class _UnifiedAgentSwitcherButtonState
       AgentEngineId.hermes => 'Profiles theo vai trò · Routines & Connections',
       AgentEngineId.harness => 'Cordis Plugins · Deep Coding Sandbox',
       AgentEngineId.antigravity => 'Google ACP · Suy luận sâu & Luân phiên Quota',
+      AgentEngineId.muse => 'Muse AI ACP · Creative & Coding Agent',
     };
   }
 

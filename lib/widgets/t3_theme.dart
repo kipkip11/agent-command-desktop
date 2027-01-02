@@ -154,6 +154,8 @@ class T3Colors {
         dark ? const Color(0xFF34D399) : const Color(0xFF059669),
       AgentEngineId.harness =>
         dark ? const Color(0xFFFBBF24) : const Color(0xFFB45309),
+      AgentEngineId.muse =>
+        dark ? const Color(0xFFF472B6) : const Color(0xFFBE185D),
     };
   }
 

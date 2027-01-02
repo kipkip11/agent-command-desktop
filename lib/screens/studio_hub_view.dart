@@ -38,7 +38,7 @@ class StudioHubView extends StatefulWidget {
 }
 
 class _StudioHubViewState extends State<StudioHubView> {
-  static const List<String> _coreAgents = ['hq', 'hermes', 'harness', 'antigravity'];
+  static const List<String> _coreAgents = ['hq', 'hermes', 'harness', 'antigravity', 'muse'];
 
   late StudioHubTab _tab;
   bool _loading = false;
@@ -491,6 +491,7 @@ class _StudioHubViewState extends State<StudioHubView> {
                       ),
                       DropdownMenuItem(value: 'harness', child: Text('DeepSeek Harness')),
                       DropdownMenuItem(value: 'antigravity', child: Text('Antigravity IDE')),
+                      DropdownMenuItem(value: 'muse', child: Text('Muse AI')),
                     ],
                     onChanged: (v) => setD(() => engine = v ?? 'hermes'),
                   ),

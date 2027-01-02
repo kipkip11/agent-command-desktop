@@ -1756,6 +1756,7 @@ class _AgentDesktopShellState extends State<AgentDesktopShell>
                               AgentEngineId.antigravity => 'AGV',
                               AgentEngineId.hermes => 'Hermes',
                               AgentEngineId.harness => 'DSH',
+                              AgentEngineId.muse => 'Muse',
                             },
                             dotColor: T3Colors.engineBadgeColor(context, engId),
                             selected: activeEngine == engId &&
@@ -2958,6 +2959,7 @@ class _DesktopSessionTileState extends State<_DesktopSessionTile> {
         AgentEngineId.antigravity => CupertinoIcons.chevron_left_slash_chevron_right,
         AgentEngineId.hermes => CupertinoIcons.bolt_horizontal_fill,
         AgentEngineId.harness => Icons.terminal_rounded,
+        AgentEngineId.muse => CupertinoIcons.wand_stars,
       };
 
   @override

@@ -4,7 +4,8 @@ enum AgentEngineId {
   hq('hq', 'HQ Agent', 'Rust Native · Custom API'),
   antigravity('antigravity', 'Antigravity IDE', 'ACP v1 + IDE LS'),
   hermes('hermes', 'Hermes Agent', 'REST + SSE Runs'),
-  harness('harness', 'DeepSeek Harness', 'ACP v1 (dsh)');
+  harness('harness', 'DeepSeek Harness', 'ACP v1 (dsh)'),
+  muse('muse', 'Muse AI', 'ACP v1 (muse)');
 
   const AgentEngineId(this.value, this.displayName, this.defaultSubtitle);
 
@@ -17,6 +18,7 @@ enum AgentEngineId {
         AgentEngineId.antigravity => 'Antigravity',
         AgentEngineId.hermes => 'Hermes',
         AgentEngineId.harness => 'Harness',
+        AgentEngineId.muse => 'Muse AI',
       };
 
   static AgentEngineId fromWire(String? raw) {

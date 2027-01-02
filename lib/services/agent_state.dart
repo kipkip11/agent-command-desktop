@@ -2109,6 +2109,7 @@ class AgentState extends ChangeNotifier {
       AgentEngineId.harness,
       AgentEngineId.hermes,
       AgentEngineId.hq,
+      AgentEngineId.muse,
     ]) {
       if (isEngineAvailable(pref)) return pref;
     }
