@@ -11,7 +11,7 @@ import 'agent_gateway_client.dart';
 import 'agent_state.dart';
 
 /// Current compiled Desktop release version (enforced by unit test to match pubspec.yaml).
-const String kDesktopAppVersion = '2.15.0';
+const String kDesktopAppVersion = '2.15.1';
 
 class DesktopUpdateInfo {
   const DesktopUpdateInfo({
@@ -389,22 +389,25 @@ open "${pkgOrDmgFile.path}"
     final curPid = pid;
 
     final script = '''#!/bin/sh
-set -e
 CUR_PID=$curPid
 while kill -0 "\$CUR_PID" 2>/dev/null; do
   sleep 0.3
 done
 mkdir -p "$mountPoint"
-hdiutil attach "${pkgOrDmgFile.path}" -mountpoint "$mountPoint" -nobrowse -readonly -quiet
-SRC_APP="\$(find "$mountPoint" -maxdepth 1 -name '*.app' | head -n 1)"
-if [ -d "\$SRC_APP" ]; then
-  rm -rf "$targetApp"
-  cp -R "\$SRC_APP" "$targetApp"
-  xattr -cr "$targetApp" 2>/dev/null || true
-  codesign --force --deep --sign - "$targetApp" 2>/dev/null || true
+if hdiutil attach "${pkgOrDmgFile.path}" -mountpoint "$mountPoint" -nobrowse -readonly -quiet; then
+  SRC_APP="\$(find "$mountPoint" -maxdepth 1 -name '*.app' | head -n 1)"
+  if [ -d "\$SRC_APP" ]; then
+    if [ -w "$targetApp" ] || [ ! -e "$targetApp" ]; then
+      rm -rf "$targetApp" && cp -R "\$SRC_APP" "$targetApp"
+      xattr -cr "$targetApp" 2>/dev/null || true
+      codesign --force --deep --sign - "$targetApp" 2>/dev/null || true
+    else
+      /usr/bin/osascript -e "do shell script \\"rm -rf '$targetApp' && cp -R '\$SRC_APP' '$targetApp' && (xattr -cr '$targetApp' 2>/dev/null || true) && (codesign --force --deep --sign - '$targetApp' 2>/dev/null || true)\\" with administrator privileges" || open "${pkgOrDmgFile.path}"
+    fi
+  fi
+  hdiutil detach "$mountPoint" -quiet 2>/dev/null || hdiutil detach "$mountPoint" -force -quiet 2>/dev/null || true
 fi
-hdiutil detach "$mountPoint" -quiet 2>/dev/null || hdiutil detach "$mountPoint" -force -quiet 2>/dev/null || true
-open "$targetApp"
+open "$targetApp" 2>/dev/null || true
 rm -rf "${tempDir.path}" 2>/dev/null || true
 ''';
     await scriptFile.writeAsString(script);

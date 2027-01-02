@@ -1,12 +1,15 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
+import 'package:http/http.dart' as http;
 import 'package:markdown/markdown.dart' as md;
+import 'package:url_launcher/url_launcher.dart';
 
 import '../models/agent_models.dart';
 import 't3_theme.dart';
@@ -784,6 +787,16 @@ class _ChatTimelineBubbleState extends State<ChatTimelineBubble> {
                   MarkdownBody(
                     data: item.content,
                     selectable: true,
+                    onTapLink: (text, href, title) {
+                      if (href == null || href.trim().isEmpty) return;
+                      _downloadOrOpenArtifact(
+                        context,
+                        rawHref: href,
+                        baseUrl: widget.baseUrl,
+                        authToken: widget.authToken,
+                        suggestedName: text,
+                      );
+                    },
                     sizedImageBuilder: (config) {
                       final raw = config.uri.toString();
                       final resolved = _resolveRemoteImageUrl(raw, widget.baseUrl);
@@ -894,6 +907,13 @@ class _ChatTimelineBubbleState extends State<ChatTimelineBubble> {
                         ),
                       ),
                     ),
+                  ),
+                if (!isStreaming)
+                  _ArtifactCardsStrip(
+                    content: item.content,
+                    baseUrl: widget.baseUrl,
+                    authToken: widget.authToken,
+                    accent: widget.accent,
                   ),
                 if (!isStreaming) ...[
                   const SizedBox(height: 12),
@@ -1457,10 +1477,19 @@ class InlineApprovalCard extends StatelessWidget {
 }
 
 String? _resolveRemoteImageUrl(String raw, String baseUrl) {
-  final trimmed = raw.trim();
+  var trimmed = raw.trim();
   if (trimmed.isEmpty) return null;
   if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
     return trimmed;
+  }
+  if (trimmed.toLowerCase().startsWith('file://')) {
+    trimmed = Uri.decodeFull(trimmed.substring(7));
+    if (trimmed.length >= 3 &&
+        trimmed[0] == '/' &&
+        RegExp(r'[A-Za-z]').hasMatch(trimmed[1]) &&
+        trimmed[2] == ':') {
+      trimmed = trimmed.substring(1);
+    }
   }
   final cleanBase = baseUrl.trim().replaceAll(RegExp(r'/+$'), '');
   if (cleanBase.isEmpty) return null;
@@ -1471,6 +1500,238 @@ String? _resolveRemoteImageUrl(String raw, String baseUrl) {
     return '$cleanBase/v1/media/file?path=${Uri.encodeQueryComponent(trimmed)}';
   }
   return null;
+}
+
+class _ArtifactLink {
+  const _ArtifactLink({required this.label, required this.href, required this.filename});
+  final String label;
+  final String href;
+  final String filename;
+}
+
+List<_ArtifactLink> _extractArtifactLinks(String markdown) {
+  final re = RegExp(r'(?<!!)\[([^\]]+)\]\(([^)\s]+)\)');
+  final seen = <String>{};
+  final out = <_ArtifactLink>[];
+  for (final m in re.allMatches(markdown)) {
+    final label = (m.group(1) ?? '').trim();
+    final href = (m.group(2) ?? '').trim();
+    if (!href.contains('/v1/media/file') && !href.toLowerCase().startsWith('file://')) {
+      continue;
+    }
+    if (!seen.add(href)) continue;
+    String filename = label.replaceFirst(RegExp(r'^📎\s*'), '').trim();
+    final uri = Uri.tryParse(href);
+    final pathParam = uri?.queryParameters['path'];
+    if (pathParam != null && pathParam.isNotEmpty) {
+      final base = pathParam.split(RegExp(r'[/\\]')).last;
+      if (base.isNotEmpty) filename = base;
+    }
+    out.add(_ArtifactLink(label: label, href: href, filename: filename));
+  }
+  return out;
+}
+
+IconData _artifactIconForName(String name) {
+  final low = name.toLowerCase();
+  if (low.endsWith('.mp4') || low.endsWith('.mov') || low.endsWith('.webm') || low.endsWith('.mkv') || low.endsWith('.avi')) {
+    return CupertinoIcons.film;
+  }
+  if (low.endsWith('.mp3') || low.endsWith('.wav') || low.endsWith('.m4a') || low.endsWith('.ogg') || low.endsWith('.flac')) {
+    return CupertinoIcons.music_note_2;
+  }
+  if (low.endsWith('.pptx') || low.endsWith('.ppt') || low.endsWith('.key') || low.endsWith('.odp')) {
+    return CupertinoIcons.rectangle_stack_fill;
+  }
+  if (low.endsWith('.pdf') || low.endsWith('.docx') || low.endsWith('.doc') || low.endsWith('.md') || low.endsWith('.txt')) {
+    return CupertinoIcons.doc_text_fill;
+  }
+  if (low.endsWith('.xlsx') || low.endsWith('.xls') || low.endsWith('.csv')) {
+    return CupertinoIcons.table_fill;
+  }
+  if (low.endsWith('.zip') || low.endsWith('.tar') || low.endsWith('.gz') || low.endsWith('.7z')) {
+    return CupertinoIcons.archivebox_fill;
+  }
+  return CupertinoIcons.doc_fill;
+}
+
+Future<void> _openLocalFileWithOs(String filePath) async {
+  if (Platform.isMacOS) {
+    await Process.run('open', [filePath]);
+  } else if (Platform.isWindows) {
+    await Process.run('cmd', ['/c', 'start', '', filePath]);
+  } else {
+    await Process.run('xdg-open', [filePath]);
+  }
+}
+
+Future<void> _downloadOrOpenArtifact(
+  BuildContext context, {
+  required String rawHref,
+  required String baseUrl,
+  required String authToken,
+  String? suggestedName,
+  bool saveAs = false,
+}) async {
+  final cleanBase = baseUrl.trim().replaceAll(RegExp(r'/+$'), '');
+  final trimmed = rawHref.trim();
+  if ((trimmed.startsWith('http://') || trimmed.startsWith('https://')) &&
+      (cleanBase.isEmpty || !trimmed.startsWith(cleanBase))) {
+    final uri = Uri.tryParse(trimmed);
+    if (uri != null) {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    }
+    return;
+  }
+
+  final resolved = _resolveRemoteImageUrl(trimmed, baseUrl);
+  if (resolved == null) return;
+
+  final uri = Uri.parse(resolved);
+  final pathParam = uri.queryParameters['path'] ?? '';
+  var filename = pathParam.isNotEmpty
+      ? pathParam.split(RegExp(r'[/\\]')).last
+      : ((suggestedName ?? '').replaceFirst(RegExp(r'^📎\s*'), '').trim());
+  if (filename.isEmpty) filename = 'artifact';
+
+  final headers = authToken.isNotEmpty
+      ? <String, String>{'Authorization': 'Bearer $authToken'}
+      : const <String, String>{};
+
+  try {
+    final resp = await http.get(uri, headers: headers).timeout(const Duration(seconds: 60));
+    if (resp.statusCode != 200) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Không tải được tệp ($filename): HTTP ${resp.statusCode}')),
+        );
+      }
+      return;
+    }
+
+    String? targetPath;
+    if (saveAs) {
+      final savedUri = await FilePicker.saveFile(
+        dialogTitle: 'Lưu thành phẩm',
+        fileName: filename,
+        bytes: resp.bodyBytes,
+      );
+      if (savedUri == null) return;
+      targetPath = savedUri.toFilePath();
+    } else {
+      final home = Platform.environment['HOME'] ?? Platform.environment['USERPROFILE'] ?? Directory.systemTemp.path;
+      final outDir = Directory('$home${Platform.pathSeparator}Downloads${Platform.pathSeparator}HQ AI Studio');
+      if (!await outDir.exists()) {
+        await outDir.create(recursive: true);
+      }
+      targetPath = '${outDir.path}${Platform.pathSeparator}$filename';
+      await File(targetPath).writeAsBytes(resp.bodyBytes);
+      await _openLocalFileWithOs(targetPath);
+    }
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(saveAs ? 'Đã lưu: $targetPath' : 'Đã tải và mở: $filename')),
+      );
+    }
+  } catch (e) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Lỗi tải tệp $filename: $e')),
+      );
+    }
+  }
+}
+
+class _ArtifactCardsStrip extends StatelessWidget {
+  const _ArtifactCardsStrip({
+    required this.content,
+    required this.baseUrl,
+    required this.authToken,
+    required this.accent,
+  });
+
+  final String content;
+  final String baseUrl;
+  final String authToken;
+  final Color accent;
+
+  @override
+  Widget build(BuildContext context) {
+    final items = _extractArtifactLinks(content);
+    if (items.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: items.map((item) {
+          return Container(
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+            decoration: BoxDecoration(
+              color: T3Colors.elevated(context),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: T3Colors.border(context)),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(_artifactIconForName(item.filename), size: 17, color: accent),
+                const SizedBox(width: 8),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 220),
+                  child: Text(
+                    item.filename,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: T3Colors.ink(context),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                InkWell(
+                  borderRadius: BorderRadius.circular(6),
+                  onTap: () => _downloadOrOpenArtifact(
+                    context,
+                    rawHref: item.href,
+                    baseUrl: baseUrl,
+                    authToken: authToken,
+                    suggestedName: item.filename,
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                    child: Text(
+                      'Mở',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: accent),
+                    ),
+                  ),
+                ),
+                InkWell(
+                  borderRadius: BorderRadius.circular(6),
+                  onTap: () => _downloadOrOpenArtifact(
+                    context,
+                    rawHref: item.href,
+                    baseUrl: baseUrl,
+                    authToken: authToken,
+                    suggestedName: item.filename,
+                    saveAs: true,
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                    child: Text(
+                      'Lưu',
+                      style: TextStyle(fontSize: 12, color: T3Colors.inkMuted(context)),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+        }).toList(),
+      ),
+    );
+  }
 }
 
 void _openNetworkImageLightbox(
@@ -1515,6 +1776,22 @@ void _openNetworkImageLightbox(
                   ),
                 ),
                 const Spacer(),
+                IconButton.filled(
+                  tooltip: 'Lưu ảnh về máy',
+                  style: IconButton.styleFrom(backgroundColor: Colors.black54),
+                  onPressed: () async {
+                    final resp = await http.get(Uri.parse(url), headers: headers);
+                    if (resp.statusCode == 200) {
+                      await FilePicker.saveFile(
+                        dialogTitle: 'Lưu ảnh',
+                        fileName: filename.contains('.') ? filename : '$filename.png',
+                        bytes: resp.bodyBytes,
+                      );
+                    }
+                  },
+                  icon: const Icon(CupertinoIcons.arrow_down_to_line, color: Colors.white, size: 17),
+                ),
+                const SizedBox(width: 8),
                 IconButton.filled(
                   style: IconButton.styleFrom(backgroundColor: Colors.black54),
                   onPressed: () => Navigator.of(ctx).pop(),
